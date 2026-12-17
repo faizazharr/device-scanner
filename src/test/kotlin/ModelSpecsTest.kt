@@ -7,7 +7,9 @@ class ModelSpecsTest {
 
     @Test fun spenNotProvidedOnA52s() = assertEquals(FeatureState.TIDAK_DISEDIAKAN, state("SM-A528B", emptySet(), "S Pen"))
 
-    @Test fun spenMissingOnUltraIsFlagged() = assertEquals(FeatureState.HILANG, state("SM-S928B", setOf(ModelSpecs.NFC), "S Pen"))
+    @Test fun spenUnverifiedIsNotCalledMissing() = assertEquals(FeatureState.TIDAK_TERDETEKSI, state("SM-S928B", setOf(ModelSpecs.NFC), "S Pen"))
+
+    @Test fun uwbMissingOnUltraIsFlagged() = assertEquals(FeatureState.HILANG, state("SM-S928B", setOf(ModelSpecs.NFC), "UWB (Ultra Wideband)"))
 
     @Test fun marketDependentNfcIsNeutral() = assertEquals(FeatureState.TIDAK_DISEDIAKAN, state("SM-A528B", emptySet(), "NFC"))
 

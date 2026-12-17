@@ -6,7 +6,8 @@ import java.util.Base64
 import java.util.Locale
 
 /** Technician-style originality status of one part. */
-enum class PartStatus(val label: String) { ASLI("Asli"), DIGANTI("Diganti"), CURIGA("Mencurigakan"), BELUM("Belum bisa dicek") }
+/** BERFUNGSI = works and is present, but originality itself cannot be proven over a cable. */
+enum class PartStatus(val label: String) { ASLI("Asli"), BERFUNGSI("Berfungsi"), DIGANTI("Diganti"), CURIGA("Mencurigakan"), BELUM("Belum bisa dicek") }
 
 data class Part(val name: String, val glyph: String, val status: PartStatus, val reason: String, val confidence: Confidence)
 
@@ -45,14 +46,15 @@ object ScreeningReport {
         val tradeIn = TradeIn.parse(r.raw["tradein"].orEmpty())
         val knox = r.props["ro.boot.warranty_bit"]
 
-        fun fromComponent(name: String, glyph: String, c: Component?, okText: String = c?.summary.orEmpty()) = when (c?.severity) {
-            Severity.OK -> Part(name, glyph, PartStatus.ASLI, okText, c.confidence)
+        fun fromComponent(name: String, glyph: String, c: Component?, ok: PartStatus = PartStatus.BERFUNGSI) = when (c?.severity) {
+            Severity.OK -> Part(name, glyph, ok, c.summary, c.confidence)
             Severity.WARN, Severity.BAD -> Part(name, glyph, PartStatus.CURIGA, c.summary, c.confidence)
             else -> Part(name, glyph, PartStatus.BELUM, c?.summary ?: "Data tidak tersedia di HP ini.", Confidence.LEMAH)
         }
 
         val parts = listOf(
-            if (board != null) Part("Mesin & papan utama", "🧩", PartStatus.ASLI, "Data pabrik utuh. Mesin dirakit ${board.format(idDate)}.", Confidence.KUAT)
+            // The board carries its own factory date, so a swapped board looks "intact" too: only a weak hint.
+            if (board != null) Part("Mesin & papan utama", "🧩", PartStatus.BERFUNGSI, "Data pabrik terbaca utuh (dirakit ${board.format(idDate)}). Penggantian mesin tidak bisa dipastikan lewat kabel.", Confidence.LEMAH)
             else Part("Mesin & papan utama", "🧩", PartStatus.BELUM, "Tanggal pabrik tidak tersedia di HP ini.", Confidence.LEMAH),
             Components.batteryReplaced(r).let { (rep, why) ->
                 when (rep) {
@@ -61,7 +63,7 @@ object ScreeningReport {
                     null -> Part("Baterai", "🔋", PartStatus.BELUM, "$why Cek di Settings > Battery > Battery information.", Confidence.LEMAH)
                 }
             },
-            fromComponent("Layar", "📱", comps["Layar"]),
+            fromComponent("Layar", "📱", comps["Layar"], ok = if (Components.parseFingerprint(r.raw["fingerprint"].orEmpty()).underDisplay) PartStatus.ASLI else PartStatus.BERFUNGSI),
             fromComponent("Sensor sidik jari", "👆", comps["Sidik jari"]),
             comps["Kamera"].let { c ->
                 if (c?.severity == Severity.BAD) Part("Kamera", "📷", PartStatus.CURIGA, c.summary, c.confidence)
@@ -85,7 +87,10 @@ object ScreeningReport {
             lock.severity == Severity.BAD -> Triple("HP terkunci / bermasalah finansial", lock.summary, Severity.BAD)
             replaced.isNotEmpty() -> Triple("Ada komponen yang diganti", "Diganti: ${replaced.joinToString { it.name.lowercase() }}.", Severity.WARN)
             suspicious.isNotEmpty() -> Triple("Ada yang mencurigakan", "Perlu dicek teknisi: ${suspicious.joinToString { it.name.lowercase() }}.", Severity.WARN)
-            else -> Triple("Semua komponen yang bisa dicek masih asli", "${parts.count { it.status == PartStatus.ASLI }} dari ${parts.size} bagian terbukti asli, sisanya perlu dicek manual.", Severity.OK)
+            // Too little data (e.g. non-Samsung phones) must not read as a clean bill of health.
+            parts.count { it.status != PartStatus.BELUM } * 2 < parts.size ->
+                Triple("Belum cukup data untuk menilai keaslian", "Sebagian besar bagian tidak bisa dibaca di HP ini. Andalkan cek manual teknisi.", Severity.UNKNOWN)
+            else -> Triple("Tidak ditemukan komponen yang diganti", "${parts.count { it.status == PartStatus.ASLI }} bagian terindikasi asli dan ${parts.count { it.status == PartStatus.BERFUNGSI }} berfungsi normal. Sisanya perlu dicek manual.", Severity.OK)
         }
 
         val uptime = r.raw["uptime"]?.trim()?.split(" ")?.firstOrNull()?.toDoubleOrNull()?.toLong()
@@ -129,7 +134,7 @@ object ScreeningReport {
 
     fun html(s: Screening): String {
         val logo = Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")?.use { "data:image/png;base64," + Base64.getEncoder().encodeToString(it.readBytes()) }
-        fun statusClass(p: PartStatus) = when (p) { PartStatus.ASLI -> "ok"; PartStatus.DIGANTI -> "warn"; PartStatus.CURIGA -> "bad"; PartStatus.BELUM -> "muted" }
+        fun statusClass(p: PartStatus) = when (p) { PartStatus.ASLI, PartStatus.BERFUNGSI -> "ok"; PartStatus.DIGANTI -> "warn"; PartStatus.CURIGA -> "bad"; PartStatus.BELUM -> "muted" }
         fun sevClass(v: Severity) = when (v) { Severity.OK -> "ok"; Severity.WARN -> "warn"; Severity.BAD -> "bad"; Severity.UNKNOWN -> "muted" }
         return buildString {
             append("""<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Laporan Screening ${esc(s.model)}</title><style>

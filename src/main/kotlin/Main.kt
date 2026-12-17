@@ -71,7 +71,8 @@ sealed interface ScanState {
     data object Idle : ScanState
     data class Scanning(val serial: String, val step: Int, val label: String) : ScanState
     data class Failed(val serial: String, val title: String, val detail: String, val technical: String) : ScanState
-    data class Done(val result: ScanResult) : ScanState
+    /** [history] = earlier scans of this phone and what changed; recorded once per scan, not per screen visit. */
+    data class Done(val result: ScanResult, val history: Pair<List<PastScan>, List<String>>) : ScanState
 }
 
 @Composable
@@ -107,7 +108,10 @@ fun App() {
             Log.d("Mulai scan $serial")
             runCatching {
                 withContext(Dispatchers.IO) { Adb.scan(serial) { step, label -> state = ScanState.Scanning(serial, step, label) } }
-            }.onSuccess { state = ScanState.Done(it); Log.d("Scan selesai") }
+            }.onSuccess { r ->
+                val history = withContext(Dispatchers.IO) { ScanHistory.recordScan(r) }
+                state = ScanState.Done(r, history); Log.d("Scan selesai")
+            }
                 .onFailure { e ->
                     Log.d("Scan gagal: $e")
                     val (title, detail) = Adb.friendlyError(e)
@@ -120,7 +124,7 @@ fun App() {
         Sidebar(devices, adbError != null, scanning, logs, scan)
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (val st = state) {
-                is ScanState.Done -> Report(st.result)
+                is ScanState.Done -> Report(st.result, st.history)
                 is ScanState.Scanning -> ScanningState(st)
                 is ScanState.Failed -> ErrorState(
                     st.title, st.detail, st.technical,
@@ -296,7 +300,7 @@ fun ErrorState(title: String, detail: String, technical: String, primary: Pair<S
 // ---------- Report ----------
 
 @Composable
-fun Report(r: ScanResult) {
+fun Report(r: ScanResult, history: Pair<List<PastScan>, List<String>>) {
     val b = r.battery
     val id = r.identity
     val components = remember(r) { Components.from(r) }
@@ -320,7 +324,7 @@ fun Report(r: ScanResult) {
 
         var tab by remember { mutableStateOf(0) }
         Tabs(listOf("Laporan screening", "Ringkasan kondisi", "Detail perangkat"), tab) { tab = it }
-        if (tab == 0) { ScreeningPage(r); return@Column }
+        if (tab == 0) { ScreeningPage(r, history); return@Column }
         if (tab == 2) { DetailPage(r); return@Column }
 
         Verdict(components)
@@ -364,7 +368,7 @@ fun Report(r: ScanResult) {
 
 // ---------- Screening report ----------
 
-fun PartStatus.color() = when (this) { PartStatus.ASLI -> C.ok; PartStatus.DIGANTI -> C.warn; PartStatus.CURIGA -> C.bad; PartStatus.BELUM -> C.muted }
+fun PartStatus.color() = when (this) { PartStatus.ASLI -> C.ok; PartStatus.BERFUNGSI -> C.accent; PartStatus.DIGANTI -> C.warn; PartStatus.CURIGA -> C.bad; PartStatus.BELUM -> C.muted }
 
 sealed interface ExportState {
     data object Idle : ExportState
@@ -374,7 +378,7 @@ sealed interface ExportState {
 }
 
 @Composable
-fun ScreeningPage(r: ScanResult) {
+fun ScreeningPage(r: ScanResult, history: Pair<List<PastScan>, List<String>>) {
     val s = remember(r) { ScreeningReport.build(r) }
     var export by remember(r) { mutableStateOf<ExportState>(ExportState.Idle) }
     val scope = rememberCoroutineScope()
@@ -453,11 +457,6 @@ fun ScreeningPage(r: ScanResult) {
         FingerprintTest(r)
 
         // Earlier scans of the same phone on this Mac.
-        val history = remember(r) {
-            val now = PastScan(s.scannedAt.withNano(0), Components.batteryDate(r)?.toString() ?: "-", (r.battery["mSavedBatteryAsoc"] ?: BatteryProps.from(r).stateOfHealth?.toString()) ?: "-", s.verdict)
-            val before = ScanHistory.previousThenRecord(s.serial, now)
-            before to ScanHistory.changes(before, now)
-        }
         Panel {
             SectionTitle("Riwayat scan HP ini")
             val (before, changes) = history

@@ -28,6 +28,17 @@ class ScreeningReportTest {
         assertEquals(Severity.BAD, ScreeningReport.build(scan("20220127", kg = "Locked"), now).verdictSeverity)
     }
 
+    @Test fun lowCoverageIsNotAClean() {
+        val s = ScreeningReport.build(ScanResult(emptyMap(), emptyMap(), emptyMap(), emptyMap(), null), now)
+        assertEquals(Severity.UNKNOWN, s.verdictSeverity)
+    }
+
+    @Test fun mainboardIsOnlyAWeakHint() {
+        val p = ScreeningReport.build(scan("20220127"), now).parts.first { it.name.startsWith("Mesin") }
+        assertEquals(PartStatus.BERFUNGSI, p.status)
+        assertEquals(Confidence.LEMAH, p.confidence)
+    }
+
     @Test fun unavailableDataIsMarkedNotGuessed() {
         val s = ScreeningReport.build(ScanResult(emptyMap(), emptyMap(), emptyMap(), emptyMap(), null), now)
         assertTrue(s.parts.none { it.status == PartStatus.ASLI || it.status == PartStatus.DIGANTI })

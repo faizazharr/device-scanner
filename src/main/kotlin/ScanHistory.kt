@@ -24,6 +24,15 @@ object ScanHistory {
         return before
     }
 
+    /** Records a finished scan and returns earlier scans plus what changed. */
+    fun recordScan(r: ScanResult): Pair<List<PastScan>, List<String>> {
+        val s = ScreeningReport.build(r)
+        val now = PastScan(s.scannedAt.withNano(0), Components.batteryDate(r)?.toString() ?: "-",
+            (r.battery["mSavedBatteryAsoc"] ?: BatteryProps.from(r).stateOfHealth?.toString()) ?: "-", s.verdict)
+        val before = previousThenRecord(s.serial, now)
+        return before to changes(before, now)
+    }
+
     /** Plain-language changes since the most recent earlier scan. */
     fun changes(before: List<PastScan>, now: PastScan): List<String> {
         val last = before.lastOrNull() ?: return emptyList()

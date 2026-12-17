@@ -45,6 +45,9 @@ object ModelSpecs {
         "SM-S938" to ModelSpec("Galaxy S25 Ultra", f(Has.YES, Has.YES, Has.YES, Has.YES), 5000, 200, 4, 120),
     )
 
+    /** Keys whose detection is not yet confirmed on real hardware. */
+    private val unverified = setOf(SPEN)
+
     fun find(model: String?): ModelSpec? = model?.let { m -> db.entries.firstOrNull { m.startsWith(it.key) }?.value }
 
     /**
@@ -56,7 +59,12 @@ object ModelSpecs {
         if (key !in checkable) return@map FeatureCheck(label, FeatureState.TIDAK_TERDETEKSI, "Data tidak terbaca saat scan. Scan ulang.")
         when (spec?.features?.get(key)) {
             null -> FeatureCheck(label, if (has) FeatureState.ADA else FeatureState.TIDAK_TERDETEKSI, if (has) "" else "Spesifikasi resmi model ini belum ada di basis data.")
-            Has.YES -> if (has) FeatureCheck(label, FeatureState.ADA) else FeatureCheck(label, FeatureState.HILANG, "Model ini seharusnya punya $label. Bisa rusak, dimatikan, atau komponennya diganti.")
+            Has.YES -> when {
+                has -> FeatureCheck(label, FeatureState.ADA)
+                // Samsung's S Pen flag name is not verified on a real Ultra yet: never call it missing from its absence.
+                key in unverified -> FeatureCheck(label, FeatureState.TIDAK_TERDETEKSI, "Model ini punya $label, tapi belum bisa dicek otomatis. Cek manual: cabut pen dari bodi dan coba menulis.")
+                else -> FeatureCheck(label, FeatureState.HILANG, "Model ini seharusnya punya $label. Bisa rusak, dimatikan, atau komponennya diganti.")
+            }
             Has.NO -> if (has) FeatureCheck(label, FeatureState.ADA) else FeatureCheck(label, FeatureState.TIDAK_DISEDIAKAN, "Memang tidak disediakan Samsung di model ini. Normal.")
             Has.MARKET -> if (has) FeatureCheck(label, FeatureState.ADA) else FeatureCheck(label, FeatureState.TIDAK_DISEDIAKAN, "Tidak disediakan di versi negara ini. Normal.")
         }
@@ -66,7 +74,9 @@ object ModelSpecs {
     fun present(r: ScanResult): Set<String> {
         val pm = r.raw["features"].orEmpty().lines().map { it.removePrefix("feature:").substringBefore("=").trim() }.toSet()
         val ois = DeviceInfo.cameras(r.raw["camera"].orEmpty()).firstOrNull { it.facing == "Belakang" }?.ois == true
-        return pm + listOfNotNull(OIS.takeIf { ois })
+        // Air Command ships only on S Pen phones; a second signal next to the feature flag.
+        val spen = "package:com.samsung.android.service.aircommand" in r.raw["packages"].orEmpty()
+        return pm + listOfNotNull(OIS.takeIf { ois }, SPEN.takeIf { spen })
     }
 
     /** Keys whose data was actually read; anything else must not be judged as missing. */

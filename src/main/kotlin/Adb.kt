@@ -10,7 +10,10 @@ data class DeviceEntry(val serial: String, val state: String) {
         "device" -> "Siap (USB debugging diizinkan)"
         "unauthorized" -> "Belum diizinkan: ketuk 'Izinkan' di HP"
         "offline" -> "Offline: cabut-colok kabel"
-        else -> state
+        "no permissions" -> "Komputer belum diberi izin USB: coba kabel atau port lain"
+        "recovery", "sideload" -> "HP sedang di mode recovery: nyalakan ulang HP secara normal"
+        "authorizing", "connecting" -> "Sedang menghubungkan..."
+        else -> "Status tidak dikenal ($state): cabut-colok kabel"
     }
 }
 
