@@ -31,7 +31,7 @@ private val monthYear = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLangu
 
 object Components {
     fun from(r: ScanResult, today: LocalDate = LocalDate.now()) = listOf(
-        locks(r), battery(r), screen(r), fingerprint(r), camera(r), sensors(r), storage(r), network(r), wireless(r), security(r, today),
+        locks(r), battery(r), screen(r), fingerprint(r), camera(r), features(r), sensors(r), storage(r), network(r), wireless(r), security(r, today),
     )
 
     /** Mainboard factory date: Samsung writes the RF calibration date at the factory. */
@@ -245,6 +245,25 @@ object Components {
             n == null -> Component("Kamera", "📷", Severity.UNKNOWN, "Data kamera tidak bisa dibaca.", Confidence.LEMAH, details)
             n == 0 -> Component("Kamera", "📷", Severity.BAD, "Tidak ada kamera yang terdeteksi. Kamera kemungkinan rusak atau kabelnya lepas.", Confidence.KUAT, details)
             else -> Component("Kamera", "📷", Severity.OK, "$n kamera terdeteksi dan dikenali sistem.", Confidence.LEMAH, details)
+        }
+    }
+
+    // ---------- Features vs official spec ----------
+
+    fun features(r: ScanResult): Component {
+        val spec = ModelSpecs.find(r.props["ro.product.model"])
+        val checks = ModelSpecs.checks(r)
+        val details = checks.associate { it.label to it.state.label } + ("Model resmi" to (spec?.name ?: "belum ada di basis data"))
+        val missing = checks.filter { it.state == FeatureState.HILANG }
+        return when {
+            missing.isNotEmpty() -> Component("Kelengkapan fitur", "✨", Severity.WARN, "Seharusnya ada tapi tidak terdeteksi: ${missing.joinToString { it.label }}. Bisa rusak atau komponennya diganti.", Confidence.KUAT, details)
+            spec == null -> Component("Kelengkapan fitur", "✨", Severity.UNKNOWN, "Spesifikasi resmi model ini belum ada di basis data, jadi fitur yang tidak terdeteksi belum bisa dinilai.", Confidence.LEMAH, details)
+            else -> {
+                val notProvided = checks.filter { it.state == FeatureState.TIDAK_DISEDIAKAN }
+                Component("Kelengkapan fitur", "✨", Severity.OK,
+                    "Semua fitur bawaan ${spec.name} lengkap." + if (notProvided.isNotEmpty()) " ${notProvided.joinToString { it.label }} memang tidak disediakan di model ini." else "",
+                    Confidence.KUAT, details)
+            }
         }
     }
 

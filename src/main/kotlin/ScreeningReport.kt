@@ -60,6 +60,7 @@ object ScreeningReport {
                 else Part("Kamera", "📷", PartStatus.BELUM, "${c?.details?.get("Jumlah kamera terdeteksi") ?: "-"} kamera berfungsi. Keaslian lensa tidak bisa dicek lewat kabel, coba foto langsung.", Confidence.LEMAH)
             },
             fromComponent("Sensor (gerak, kompas, cahaya, jarak)", "🧭", comps["Sensor"]),
+            fromComponent("Kelengkapan fitur", "✨", comps["Kelengkapan fitur"]),
             when (knox) {
                 "0" -> Part("Software / sistem", "⚙️", PartStatus.ASLI, "Software resmi Samsung, belum pernah di-root atau dimodifikasi.", Confidence.PASTI)
                 "1" -> Part("Software / sistem", "⚙️", PartStatus.DIGANTI, "Software pernah dimodifikasi (root atau firmware tidak resmi).", Confidence.PASTI)

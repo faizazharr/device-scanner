@@ -64,6 +64,10 @@ Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, per
 ![Laporan screening](docs/laporan-screening.jpg)
 ![Laporan untuk pelanggan](docs/laporan-export.png)
 
+## Spesifikasi resmi per model
+
+`src/main/kotlin/ModelSpecs.kt` berisi spesifikasi resmi (S Pen, NFC, UWB, barometer, sidik jari, OIS, baterai, kamera) untuk Galaxy A52s 5G, S22/S23/S24/S25 Ultra, S24 dan S24+. Tambah model cukup satu baris. Fitur dinilai sebagai **Ada**, **Tidak tersedia di model ini** (netral, memang tidak disediakan), **Seharusnya ada, tidak terdeteksi** (kuning, bisa rusak/diganti), atau **Tidak terdeteksi** bila model belum ada di basis data atau datanya tidak terbaca (tidak menebak).
+
 ## HP lain dan flagship (Galaxy S Ultra)
 
 Pembacaan tidak terikat ke satu model. Data yang tidak tersedia di suatu HP tampil abu-abu atau "-", bukan error (ada tes `emptyScanDoesNotCrash`, dan sudah dicoba di emulator Android 17). Untuk flagship: kamera resolusi tinggi (200 MP) dibaca dari `pixelArraySizeMaximumResolution`, peran kamera (Utama, Ultra-wide, Zoom ±Nx) dari panjang fokus, S Pen dan UWB dari daftar fitur, nama chip Snapdragon 8 Gen/Elite dan Exynos terbaru dikenali. Belum diuji di S Ultra asli.

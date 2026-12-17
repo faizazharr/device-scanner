@@ -527,21 +527,7 @@ fun DetailPage(r: ScanResult) {
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { SpecTile(it, Modifier.weight(1f).fillMaxHeight()) } }
         }
 
-        val owned = features.filter { it.present }
-        if (owned.isNotEmpty()) Panel {
-            SectionTitle("Fitur yang dimiliki HP ini")
-            owned.chunked(5).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { f ->
-                        Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(C.ok.copy(alpha = 0.12f)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("✓", color = C.ok, fontWeight = FontWeight.Bold); Spacer(Modifier.width(8.dp))
-                            Text(f.label, color = C.text, fontSize = 13.sp)
-                        }
-                    }
-                    repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
+        FeatureComparison(r)
 
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, C.line, RoundedCornerShape(12.dp)).clickable { technical = !technical }.padding(16.dp),
@@ -625,6 +611,55 @@ fun DetailPage(r: ScanResult) {
                     }
                 }
             }
+        }
+    }
+}
+
+fun FeatureState.color() = when (this) { FeatureState.ADA -> C.ok; FeatureState.HILANG -> C.warn; FeatureState.TIDAK_DISEDIAKAN, FeatureState.TIDAK_TERDETEKSI -> C.muted }
+
+/** Features grouped as: present, not provided by this model (neutral), should exist but missing (amber). */
+@Composable
+fun FeatureComparison(r: ScanResult) {
+    val spec = remember(r) { ModelSpecs.find(r.props["ro.product.model"]) }
+    val checks = remember(r) { ModelSpecs.checks(r) }
+    val owned = remember(r) { DeviceInfo.features(r.raw["features"].orEmpty()).filter { it.present }.map { it.label } }
+    Panel {
+        SectionTitle("Fitur HP ini")
+        Text(
+            spec?.let { "Dibandingkan dengan spesifikasi resmi ${it.name}." } ?: "Spesifikasi resmi model ini belum ada di basis data. Fitur yang tidak terdeteksi tidak dianggap hilang.",
+            color = C.muted, fontSize = 12.sp,
+        )
+        val groups = listOf(
+            FeatureState.HILANG to checks.filter { it.state == FeatureState.HILANG },
+            FeatureState.ADA to (owned + checks.filter { it.state == FeatureState.ADA }.map { it.label }).distinct().map { FeatureCheck(it, FeatureState.ADA) },
+            FeatureState.TIDAK_DISEDIAKAN to checks.filter { it.state == FeatureState.TIDAK_DISEDIAKAN },
+            FeatureState.TIDAK_TERDETEKSI to checks.filter { it.state == FeatureState.TIDAK_TERDETEKSI },
+        )
+        groups.filter { it.second.isNotEmpty() }.forEach { (state, items) ->
+            Text(
+                when (state) { FeatureState.ADA -> "Ada"; FeatureState.HILANG -> "⚠ Seharusnya ada, tapi tidak terdeteksi"; FeatureState.TIDAK_DISEDIAKAN -> "Tidak tersedia di model ini (normal)"; FeatureState.TIDAK_TERDETEKSI -> "Tidak terdeteksi (belum bisa dinilai)" },
+                color = if (state == FeatureState.HILANG) C.warn else C.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            )
+            items.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { fc ->
+                        val col = state.color()
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (state == FeatureState.ADA || state == FeatureState.HILANG) col.copy(alpha = 0.12f) else C.panel2).padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(when (state) { FeatureState.ADA -> "✓"; FeatureState.HILANG -> "!"; else -> "–" }, color = col, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(8.dp))
+                            Text(fc.label, color = if (state == FeatureState.ADA || state == FeatureState.HILANG) C.text else C.muted, fontSize = 13.sp)
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            items.firstOrNull { it.note.isNotEmpty() }?.let { Text(it.note, color = C.muted, fontSize = 11.sp) }
+        }
+        spec?.let {
+            Text("Spesifikasi resmi: baterai ${it.batteryMah} mAh · kamera utama ${it.mainCameraMp} MP · ${it.rearCameras} kamera belakang · layar ${it.refreshHz} Hz", color = C.muted, fontSize = 12.sp)
         }
     }
 }
