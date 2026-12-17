@@ -43,4 +43,22 @@ Number of camera devices: 1
         assertEquals("1 hari 0 jam", DeviceInfo.uptime(87633))
         assertEquals("2 jam 5 menit", DeviceInfo.uptime(7500))
     }
+
+    @Test fun rolesAndHighResSensor() {
+        val cams = DeviceInfo.withRoles(listOf(
+            Camera("0", "Belakang", 12.5, null, "6.3 mm", true, true, maxMegapixels = 200.0),
+            Camera("2", "Belakang", 12.0, null, "2.2 mm", false, false),
+            Camera("4", "Belakang", 10.0, null, "31.0 mm", false, true),
+            Camera("1", "Depan", 12.0, null, "3.0 mm", false, false),
+        ))
+        assertEquals(listOf("Utama", "Ultra-wide", "Zoom ±5x", "Selfie"), cams.map { it.role })
+    }
+
+    /** Unknown or future models (new One UI, other brands) must degrade to "-"/gray, never crash. */
+    @Test fun emptyScanDoesNotCrash() {
+        val empty = ScanResult(emptyMap(), emptyMap(), emptyMap(), emptyMap(), null)
+        val comps = Components.from(empty)
+        assertEquals(true, comps.none { it.severity == Severity.BAD })
+        DeviceInfo.sections(empty); DeviceInfo.quickSpecs(empty); DeviceInfo.cameras(""); DeviceInfo.features("")
+    }
 }

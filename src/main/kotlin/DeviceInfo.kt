@@ -3,9 +3,17 @@ data class InfoRow(val label: String, val value: String, val hint: String = "")
 
 data class InfoSection(val title: String, val glyph: String, val rows: List<InfoRow>)
 
-data class Camera(val id: String, val facing: String, val megapixels: Double?, val aperture: String?, val focalMm: String?, val flash: Boolean, val ois: Boolean)
+data class Camera(
+    val id: String, val facing: String, val megapixels: Double?, val aperture: String?, val focalMm: String?, val flash: Boolean, val ois: Boolean,
+    /** Full sensor resolution for high-res sensors (e.g. 200 MP), which shoot binned photos by default. */
+    val maxMegapixels: Double? = null,
+    val role: String = "",
+)
 
 data class Feature(val label: String, val present: Boolean)
+
+/** A headline spec tile: big value, everyday label, short sub-line. */
+data class Spec(val glyph: String, val label: String, val value: String, val sub: String)
 
 object DeviceInfo {
     fun sections(r: ScanResult): List<InfoSection> {
@@ -45,7 +53,7 @@ object DeviceInfo {
         ))
 
         val cores = raw["cpus"]?.trim()?.substringAfter("-")?.toIntOrNull()?.plus(1)
-        val maxGhz = raw["cpufreq"].orEmpty().lines().mapNotNull { it.trim().toLongOrNull() }.maxOrNull()?.let { "%.2f GHz".format(it / 1_000_000.0) }
+        val maxGhz = raw["cpufreq"].orEmpty().lines().mapNotNull { it.trim().toLongOrNull()?.takeIf { f -> f > 0 } }.maxOrNull()?.let { "%.2f GHz".format(it / 1_000_000.0) }
         val gpu = raw["gpu"].orEmpty().substringAfter("GLES:", "").split(",").map { it.trim() }
         val mem = Regex("(\\w+):\\s+(\\d+) kB").findAll(raw["meminfo"].orEmpty()).associate { it.groupValues[1] to it.groupValues[2].toLong() }
         val ramTotal = mem["MemTotal"]?.let { Math.ceil(it / 1048576.0).toInt() }
@@ -102,6 +110,56 @@ object DeviceInfo {
         return listOf(identity, software, security, performance, screen, battery, storage, connectivity)
     }
 
+    /** Marketing names for common Samsung chipsets; unknown codes fall back to the raw model. */
+    private val chipNames = mapOf(
+        "SM7325" to "Snapdragon 778G", "SM7225" to "Snapdragon 750G", "SM6225" to "Snapdragon 680", "SM6375" to "Snapdragon 695",
+        "SM8350" to "Snapdragon 888", "SM8450" to "Snapdragon 8 Gen 1", "SM8475" to "Snapdragon 8+ Gen 1", "SM8550" to "Snapdragon 8 Gen 2",
+        "SM8650" to "Snapdragon 8 Gen 3", "SM8750" to "Snapdragon 8 Elite", "SM8850" to "Snapdragon 8 Elite Gen 5", "s5e8825" to "Exynos 1280", "s5e8835" to "Exynos 1380",
+        "s5e8845" to "Exynos 1480", "s5e9925" to "Exynos 2200", "s5e9945" to "Exynos 2400", "s5e9955" to "Exynos 2500", "MT6769" to "Helio G85", "MT6789" to "Helio G99",
+    )
+
+    fun screenInches(display: String, wmSize: String): Double? {
+        val dpi = Regex("([\\d.]+) x ([\\d.]+) dpi").find(display)?.groupValues?.drop(1)?.map { it.toDouble() } ?: return null
+        val px = Regex("Physical size: (\\d+)x(\\d+)").find(wmSize)?.groupValues?.drop(1)?.map { it.toDouble() } ?: return null
+        return Math.hypot(px[0] / dpi[0], px[1] / dpi[1])
+    }
+
+    /** Storage is sold as 64/128/256/512 GB; the OS reports less after formatting. */
+    fun marketedGb(totalGb: Long): Long { var g = 16L; while (g < totalGb) g *= 2; return g }
+
+    fun quickSpecs(r: ScanResult, today: java.time.LocalDate = java.time.LocalDate.now()): List<Spec> {
+        val p = r.props
+        val raw = r.raw
+        val inches = screenInches(raw["display"].orEmpty(), raw["wmsize"].orEmpty())
+        val hz = Components.maxRefreshRate(raw["display"].orEmpty())
+        val model = p["ro.soc.model"] ?: p["ro.hardware.chipname"]
+        val cores = raw["cpus"]?.trim()?.substringAfter("-")?.toIntOrNull()?.plus(1)
+        val ghz = raw["cpufreq"].orEmpty().lines().mapNotNull { it.trim().toLongOrNull()?.takeIf { f -> f > 0 } }.maxOrNull()?.let { "%.1f GHz".format(it / 1_000_000.0) }
+        val ramKb = Regex("MemTotal:\\s+(\\d+) kB").find(raw["meminfo"].orEmpty())?.groupValues?.get(1)?.toLong()
+        val disk = Regex("Data-Free: (\\d+)K / (\\d+)K total").find(raw["diskstats"].orEmpty())?.groupValues
+        val design = Regex("Estimated battery capacity: (\\d+)").find(raw["batterystats"].orEmpty())?.groupValues?.get(1)
+        val cams = cameras(raw["camera"].orEmpty())
+        val oneUi = p["ro.build.version.oneui"]?.toIntOrNull()?.let { "One UI ${it / 10000}.${it / 100 % 100}" }
+        val board = Components.boardDate(p)
+        return listOf(
+            Spec("📱", "Layar", inches?.let { "%.1f inci".format(it) } ?: "-", hz?.let { if (it >= 90) "$it Hz, gerakan halus" else "$it Hz" } ?: ""),
+            Spec("🧠", "Prosesor", chipNames[model] ?: model ?: "-", listOfNotNull(cores?.let { "$it inti" }, ghz).joinToString(", ")),
+            Spec("⚡", "RAM", ramKb?.let { "${Math.ceil(it / 1048576.0).toInt()} GB" } ?: "-", "memori kerja aplikasi"),
+            Spec("💾", "Penyimpanan", disk?.let { "${marketedGb(it[2].toLong() / 1048576)} GB" } ?: "-", disk?.let { "sisa ${it[1].toLong() / 1048576} GB" } ?: ""),
+            Spec("🔋", "Baterai", design?.let { "$it mAh" } ?: "-", r.battery["mSavedBatteryAsoc"]?.let { "kesehatan $it%" } ?: ""),
+            cams.mapNotNull { it.maxMegapixels }.maxOrNull().let { full ->
+                val main = cams.firstOrNull { it.facing == "Belakang" }?.megapixels
+                when {
+                    cams.isEmpty() -> Spec("📷", "Kamera", "-", "")
+                    full != null -> Spec("📷", "Kamera", "%.0f MP".format(full), "${cams.size} kamera, sensor resolusi tinggi")
+                    else -> Spec("📷", "Kamera", "${cams.size} kamera", main?.let { "utama %.0f MP".format(it) } ?: "")
+                }
+            },
+            Spec("🤖", "Sistem", "Android ${p["ro.build.version.release"] ?: "-"}", oneUi ?: ""),
+            Spec("🗓", "Umur HP", board?.let { Components.age(it, today).replace(" tahun", " thn").replace(" bulan", " bln") } ?: "-", board?.let { "dibuat ${it.monthValue}/${it.year}" } ?: ""),
+        )
+    }
+
     fun uptime(seconds: Long): String {
         val d = seconds / 86400; val h = seconds % 86400 / 3600; val m = seconds % 3600 / 60
         return if (d > 0) "$d hari $h jam" else "$h jam $m menit"
@@ -117,6 +175,7 @@ object DeviceInfo {
             val block = out.substring(m.range.last, end)
             fun values(key: String) = Regex("$key \\([0-9a-f]+\\): \\w+\\[\\d+]\\s*\\n\\s*\\[([^\\]]*)]").find(block)?.groupValues?.get(1)?.trim()?.split(Regex("\\s+"))
             val px = values("android.sensor.info.pixelArraySize")?.mapNotNull { it.toLongOrNull() }
+            val pxMax = values("android.sensor.info.pixelArraySizeMaximumResolution")?.mapNotNull { it.toLongOrNull() }
             Camera(
                 id = id,
                 facing = Regex("Facing: (\\w+)").find(block)?.groupValues?.get(1)?.let { if (it == "Front") "Depan" else "Belakang" } ?: "-",
@@ -125,8 +184,26 @@ object DeviceInfo {
                 focalMm = values("android.lens.info.availableFocalLengths")?.firstOrNull()?.toDoubleOrNull()?.let { "%.1f mm".format(it) },
                 flash = Regex("Has a flash unit: true").containsMatchIn(block),
                 ois = values("android.lens.info.availableOpticalStabilization")?.contains("1") == true,
+                maxMegapixels = pxMax?.takeIf { it.size == 2 }?.let { it[0] * it[1] / 1_000_000.0 },
             )
-        }.toList()
+        }.toList().let(::withRoles)
+    }
+
+    /** Names back cameras by focal length relative to camera 0 (the main one): ultra-wide, main, zoom. */
+    fun withRoles(cams: List<Camera>): List<Camera> {
+        fun focal(c: Camera) = c.focalMm?.substringBefore(" ")?.toDoubleOrNull()
+        val main = cams.firstOrNull { it.facing == "Belakang" }?.let(::focal)
+        return cams.map { c ->
+            val f = focal(c)
+            val role = when {
+                c.facing == "Depan" -> "Selfie"
+                main == null || f == null -> ""
+                f < main * 0.6 -> "Ultra-wide"
+                f > main * 1.8 -> "Zoom ±%.0fx".format(f / main)
+                else -> "Utama"
+            }
+            c.copy(role = role)
+        }
     }
 
     private val featureLabels = linkedMapOf(
@@ -144,8 +221,9 @@ object DeviceInfo {
         "android.hardware.usb.host" to "USB OTG",
         "android.hardware.microphone" to "Mikrofon",
         "android.hardware.audio.output" to "Speaker",
-        "android.hardware.touchscreen.multitouch.jazzhand" to "Multi-touch 5 jari",
+        "android.hardware.touchscreen.multitouch.jazzhand" to "Multi-touch",
         "android.hardware.uwb" to "UWB",
+        "com.sec.feature.spen_usp" to "S Pen",
     )
 
     fun features(out: String): List<Feature> {

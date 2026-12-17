@@ -1,5 +1,7 @@
 # Device Scanner
 
+<img src="docs/logo.png" width="96" alt="Logo">
+
 Aplikasi desktop (Kotlin + Compose Desktop + [dadb](https://github.com/mobile-dev-inc/dadb)) untuk memeriksa HP Android, fokus Samsung, lewat kabel USB dan ADB tanpa root. Tujuan akhir: deteksi sparepart non-ori/KW. Tahap sekarang: deteksi HP tercolok, status otorisasi USB debugging, dan scan identitas + baterai.
 
 ## Aktifkan USB debugging di HP Samsung
@@ -41,7 +43,7 @@ Hasil ditampilkan per komponen dengan warna (hijau normal, kuning perhatian, mer
 | Sistem & keamanan | Knox warranty bit, patch keamanan, bootloader, CSC. |
 | Kunci & finansial | `knox.kg.state` (Knox Guard, kunci kredit Samsung: Active/Locked = masih cicilan/terkunci), device owner dan device admin dari `dumpsys device_policy`, aplikasi pengunci (Device Lock, Android Device Policy), akun Google/Samsung yang masih login (FRP, hanya jenis akun, email tidak dibaca), kunci operator dari `gsm.sim.state`. Blokir IMEI Kemenperin tidak bisa dicek lewat kabel. |
 
-Tab **Detail perangkat** berisi inventaris lengkap: identitas, sistem operasi, keamanan (verified boot, bootloader, enkripsi), prosesor/GPU/RAM, layar, baterai (kapasitas desain vs estimasi), penyimpanan, konektivitas, spesifikasi tiap kamera, fitur hardware, dan daftar semua sensor. Tiap baris diberi penjelasan singkat untuk orang awam.
+Tab **Detail perangkat** dibuka dengan 8 kotak spesifikasi singkat (layar, prosesor, RAM, penyimpanan, baterai, kamera, sistem, umur HP) dan daftar fitur yang dimiliki. Data teknis lengkap disembunyikan di balik tombol **Lihat**: identitas, sistem operasi, keamanan (verified boot, bootloader, enkripsi), prosesor/GPU/RAM, layar, baterai (kapasitas desain vs estimasi), penyimpanan, konektivitas, spesifikasi tiap kamera, fitur hardware, dan daftar semua sensor. Tiap baris diberi penjelasan singkat untuk orang awam.
 
 Tidak bisa dibaca tanpa root: IMEI (pakai *#06#), jumlah siklus baterai pasti, pembuat panel layar dan chip memori.
 
@@ -51,3 +53,11 @@ Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, per
 ![Komponen](docs/komponen.jpg)
 ![Kunci & finansial](docs/kunci-finansial.jpg)
 ![Detail perangkat](docs/detail-perangkat.jpg)
+
+## HP lain dan flagship (Galaxy S Ultra)
+
+Pembacaan tidak terikat ke satu model. Data yang tidak tersedia di suatu HP tampil abu-abu atau "-", bukan error (ada tes `emptyScanDoesNotCrash`, dan sudah dicoba di emulator Android 17). Untuk flagship: kamera resolusi tinggi (200 MP) dibaca dari `pixelArraySizeMaximumResolution`, peran kamera (Utama, Ultra-wide, Zoom ±Nx) dari panjang fokus, S Pen dan UWB dari daftar fitur, nama chip Snapdragon 8 Gen/Elite dan Exynos terbaru dikenali. Belum diuji di S Ultra asli.
+
+## Logo dan paket aplikasi
+
+Logo digambar di `src/main/kotlin/Logo.kt`. Setelah mengubahnya, jalankan `./gradlew exportIcon` untuk membuat ulang `src/main/resources/icon.png` (ikon Dock) dan `packaging/icon.icns`. Paket `.dmg`: `./gradlew packageDmg`.

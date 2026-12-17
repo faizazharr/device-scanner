@@ -36,7 +36,8 @@ object Adb {
     /** Asks the local adb server (started by `adb`/dadb) for every attached device with its state. */
     fun listDevices(): List<DeviceEntry> {
         // listDadbs() starts the server but hides unauthorized/offline devices, so we read host:devices ourselves.
-        AdbServer.listDadbs()
+        // Only used to start the adb server; it can throw on an offline emulator, which must not hide other devices.
+        runCatching { AdbServer.listDadbs() }
         val raw = Socket("localhost", 5037).use { s ->
             s.getOutputStream().apply { write("000chost:devices".toByteArray()); flush() }
             val input = DataInputStream(s.getInputStream())

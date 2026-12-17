@@ -19,10 +19,18 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "MainKt"
+        jvmArgs += listOf("-Xdock:name=Device Scanner")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "DeviceScanner"
             packageVersion = "1.0.0"
+            macOS { iconFile.set(project.file("packaging/icon.icns")) }
         }
     }
+}
+
+tasks.register<JavaExec>("exportIcon") {
+    description = "Render the app logo to src/main/resources/icon.png and packaging/icon.icns"
+    mainClass.set("LogoKt")
+    classpath = sourceSets["main"].runtimeClasspath
 }

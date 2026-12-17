@@ -55,7 +55,13 @@ fun levelColor(pct: Int) = when { pct >= 80 -> C.ok; pct >= 50 -> C.accent; pct 
 fun healthColor(pct: Int) = when { pct >= 80 -> C.ok; pct >= 70 -> C.warn; else -> C.bad }
 
 fun main() = application {
-    Window(onCloseRequest = ::exitApplication, title = "Device Scanner", state = rememberWindowState(width = 1180.dp, height = 820.dp)) {
+    // Dock icon while running from Gradle; the packaged app uses packaging/icon.icns.
+    LaunchedEffect(Unit) {
+        runCatching {
+            Thread.currentThread().contextClassLoader.getResource("icon.png")?.let { java.awt.Taskbar.getTaskbar().iconImage = javax.imageio.ImageIO.read(it) }
+        }
+    }
+    Window(onCloseRequest = ::exitApplication, title = "Device Scanner", icon = LogoPainter, state = rememberWindowState(width = 1180.dp, height = 820.dp)) {
         MaterialTheme(colorScheme = darkColorScheme(primary = C.accent, background = C.bg, surface = C.panel)) { App() }
     }
 }
@@ -111,8 +117,14 @@ fun App() {
 @Composable
 fun Sidebar(devices: List<DeviceEntry>, adbError: String?, scanning: Boolean, logs: List<String>, onScan: (String) -> Unit) {
     Column(Modifier.width(300.dp).fillMaxHeight().background(C.panel).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Device Scanner", color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("Cek keaslian sparepart HP lewat USB", color = C.muted, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(40.dp)) { drawLogo() }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Device Scanner", color = C.text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Cek keaslian HP lewat USB", color = C.muted, fontSize = 12.sp)
+            }
+        }
         Spacer(Modifier.height(4.dp))
         Label("PERANGKAT")
         adbError?.let { Text("adb error: $it", color = C.bad, fontSize = 12.sp) }
@@ -161,7 +173,7 @@ fun Sidebar(devices: List<DeviceEntry>, adbError: String?, scanning: Boolean, lo
 @Composable
 fun EmptyState(ready: Boolean) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        PhoneGlyph()
+        Canvas(Modifier.size(110.dp)) { drawLogo() }
         Spacer(Modifier.height(20.dp))
         Text(if (ready) "HP siap dipindai" else "Menunggu HP tercolok", color = C.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
@@ -260,7 +272,43 @@ fun DetailPage(r: ScanResult) {
     val features = remember(r) { DeviceInfo.features(r.raw["features"].orEmpty()) }
     val sensors = remember(r) { Components.parseSensors(r.raw["sensors"].orEmpty()) }
 
+    val specs = remember(r) { DeviceInfo.quickSpecs(r) }
+    var technical by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Spesifikasi singkat", color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        specs.chunked(4).forEach { row ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { SpecTile(it, Modifier.weight(1f).fillMaxHeight()) } }
+        }
+
+        val owned = features.filter { it.present }
+        if (owned.isNotEmpty()) Panel {
+            SectionTitle("Fitur yang dimiliki HP ini")
+            owned.chunked(5).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { f ->
+                        Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(C.ok.copy(alpha = 0.12f)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("✓", color = C.ok, fontWeight = FontWeight.Bold); Spacer(Modifier.width(8.dp))
+                            Text(f.label, color = C.text, fontSize = 13.sp)
+                        }
+                    }
+                    repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, C.line, RoundedCornerShape(12.dp)).clickable { technical = !technical }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Data teknis lengkap", color = C.text, fontWeight = FontWeight.SemiBold)
+                Text("Untuk teknisi: nomor seri, firmware, keamanan, detail kamera, dan semua sensor.", color = C.muted, fontSize = 12.sp)
+            }
+            Text(if (technical) "Sembunyikan ▲" else "Lihat ▼", color = C.accent, fontWeight = FontWeight.Medium)
+        }
+        if (!technical) return@Column
+
         sections.chunked(2).forEach { pair ->
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 pair.forEach { InfoCard(it, Modifier.weight(1f).fillMaxHeight()) }
@@ -274,11 +322,12 @@ fun DetailPage(r: ScanResult) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 cameras.forEach { cam ->
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(C.panel2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Kamera ${cam.facing.lowercase()}", color = C.muted, fontSize = 12.sp)
+                        Text(listOf("Kamera ${cam.facing.lowercase()}", cam.role).filter { it.isNotEmpty() }.joinToString(" · "), color = C.muted, fontSize = 12.sp)
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(cam.megapixels?.let { "%.0f".format(it) } ?: "-", color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                             Text(" MP", color = C.muted, modifier = Modifier.padding(bottom = 5.dp))
                         }
+                        cam.maxMegapixels?.let { Text("Sensor penuh %.0f MP".format(it), color = C.accent, fontSize = 12.sp) }
                         Text(listOfNotNull(cam.aperture, cam.focalMm).joinToString(" · "), color = C.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (cam.flash) Tag("Flash", C.warn)
@@ -331,6 +380,20 @@ fun DetailPage(r: ScanResult) {
                 }
             }
         }
+    }
+}
+
+@Composable
+fun SpecTile(s: Spec, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(C.accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) { Text(s.glyph, fontSize = 16.sp) }
+            Spacer(Modifier.width(8.dp))
+            Text(s.label, color = C.muted, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(s.value, color = C.text, fontSize = if (s.value.length > 11) 18.sp else 22.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
+        Text(s.sub.ifEmpty { " " }, color = C.muted, fontSize = 12.sp, lineHeight = 16.sp)
     }
 }
 
@@ -520,11 +583,3 @@ fun Label(t: String) = Text(t, color = C.muted, fontSize = 11.sp, fontWeight = F
 
 @Composable
 fun Dot(color: Color, size: Dp = 8.dp) = Box(Modifier.size(size).clip(CircleShape).background(color))
-
-@Composable
-fun PhoneGlyph() {
-    Canvas(Modifier.size(72.dp, 120.dp)) {
-        drawRoundRect(C.line, cornerRadius = CornerRadius(14.dp.toPx()), style = Stroke(4.dp.toPx()))
-        drawRoundRect(C.accent, topLeft = Offset(size.width * 0.35f, size.height - 14.dp.toPx()), size = Size(size.width * 0.3f, 4.dp.toPx()), cornerRadius = CornerRadius(2.dp.toPx()))
-    }
-}
