@@ -64,6 +64,15 @@ Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, per
 ![Laporan screening](docs/laporan-screening.jpg)
 ![Laporan untuk pelanggan](docs/laporan-export.png)
 
+## Data resmi Android dan inovasi deteksi
+
+- **Baterai resmi Android 14+**: tanggal produksi, pemakaian pertama, kesehatan, dan status pengganti dibaca lewat `service call batteryproperties` (tanpa memasang aplikasi). Kalau HAL baterai tidak menyediakannya (misalnya A52s One UI 6.1), dipakai `LLB CAL` Samsung dan ditampilkan "tidak tersedia".
+- **Baterai diganti**: status pengganti resmi, lalu tanggal baterai vs tanggal mesin (`ril.rfcal_date`), lalu tanggal pemakaian pertama.
+- **Trade-in Mode Android 16** (`tradeinmode getstatus`): siklus, sisa umur penyimpanan, status FRP bila tersedia.
+- **Uji sidik jari terpandu**: pengguna membuka kunci dengan jari, aplikasi memantau penghitung `dumpsys fingerprint`. Sensor di bawah layar yang mati adalah tanda layar KW.
+- **Refresh rate vs spesifikasi resmi**: layar 60 Hz di model 120 Hz ditandai.
+- **Cakupan pemeriksaan** di vonis, dan **riwayat scan per HP** di `~/Library/Application Support/Device Scanner/history/` untuk mendeteksi baterai yang tiba-tiba baru.
+
 ## Keamanan & pembajakan
 
 Indikator virus, penyadap (stalkerware), dan aplikasi pembajak, tanpa root dan tanpa mengubah apa pun di HP: cocokkan paket dengan daftar publik [AssoEchap stalkerware-indicators](https://github.com/AssoEchap/stalkerware-indicators) (CC-BY 4.0, dibundel di `src/main/resources/stalkerware.tsv`), izin aksesibilitas dan pembaca notifikasi pihak ketiga, aplikasi dari luar toko resmi yang tidak punya ikon (tersembunyi), izin memasang aplikasi lain, proxy/VPN aktif, root (Magisk, `su`, verified boot oranye), wireless debugging, dan Play Protect. Tiap temuan diberi tingkat risiko, label keyakinan, dan langkah tindakan. Ini bukan antivirus penuh: tanpa root isi file aplikasi tidak bisa dipindai.

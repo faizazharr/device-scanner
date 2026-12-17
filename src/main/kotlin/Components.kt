@@ -110,6 +110,10 @@ object Components {
             else -> Check("Kunci operator", Severity.UNKNOWN, "Pasang SIM untuk mengecek apakah HP terkunci operator.", Confidence.LEMAH)
         }
 
+        TradeIn.parse(r.raw["tradein"].orEmpty())?.frpLocked?.let { frp ->
+            checks += if (frp) Check("FRP (Trade-in Mode)", Severity.WARN, "Android melaporkan kunci akun (FRP) masih aktif. HP akan minta akun pemilik lama setelah reset.", Confidence.PASTI, "Minta pemilik lama logout dari akun Google dan Samsung.")
+            else Check("FRP (Trade-in Mode)", Severity.OK, "Android melaporkan kunci akun (FRP) tidak aktif.", Confidence.PASTI)
+        }
         checks += Check("Blokir IMEI (Kemenperin)", Severity.UNKNOWN, "Tidak bisa dicek lewat kabel. Tekan *#06# di HP, lalu cek IMEI di imei.kemenperin.go.id.", Confidence.LEMAH)
 
         val worst = checks.maxOf { it.severity }.takeIf { it != Severity.UNKNOWN } ?: Severity.OK
@@ -134,14 +138,36 @@ object Components {
 
     // ---------- Battery ----------
 
+    /** Battery manufacture date: Android 14 official API first, Samsung's LLB CAL as fallback. */
+    fun batteryDate(r: ScanResult): LocalDate? = BatteryProps.from(r).manufactured ?: parseDate(r.battery["LLB CAL"])
+
+    /**
+     * Was the battery replaced? true/false/null (unknown) plus the evidence.
+     * Order of trust: official part status, then battery date vs mainboard date, then first-use date.
+     */
+    fun batteryReplaced(r: ScanResult): Pair<Boolean?, String> {
+        val off = BatteryProps.from(r)
+        val board = boardDate(r.props) ?: return (if (off.partStatus == 2) true else if (off.partStatus == 1) false else null) to "Tanggal pabrik HP tidak tersedia."
+        if (off.partStatus == 2) return true to "Sistem Android menandai baterai sebagai pengganti."
+        val battDate = batteryDate(r)
+        if (battDate != null && kotlin.math.abs(battDate.toEpochDay() - board.toEpochDay()) > 120)
+            return true to "Baterai dibuat ${battDate.format(monthYear)}, jauh dari tanggal mesin (${board.format(monthYear)})."
+        // A first-use date long after the phone was made is another sign (a new battery is "first used" when fitted).
+        if (off.firstUsed != null && off.firstUsed.toEpochDay() - board.toEpochDay() > 365)
+            return true to "Baterai baru mulai dipakai ${off.firstUsed.format(monthYear)}, lebih dari setahun setelah HP dibuat."
+        if (off.partStatus == 1 || battDate != null) return false to "Tanggal baterai cocok dengan tanggal mesin (${(battDate ?: board).format(monthYear)})."
+        return null to "Tanggal baterai tidak tersedia di HP ini."
+    }
+
     fun battery(r: ScanResult): Component {
         val b = r.battery
-        val asoc = b["mSavedBatteryAsoc"]?.toIntOrNull()
+        val off = BatteryProps.from(r)
+        val asoc = b["mSavedBatteryAsoc"]?.toIntOrNull() ?: off.stateOfHealth
         val health = b["health"]
         val maxTemp = b["mSavedBatteryMaxTemp"]?.toIntOrNull()
-        val battDate = parseDate(b["LLB CAL"])
+        val battDate = batteryDate(r)
         val board = boardDate(r.props)
-        val replaced = if (battDate != null && board != null) kotlin.math.abs(battDate.toEpochDay() - board.toEpochDay()) > 120 else null
+        val replaced = batteryReplaced(r).first
 
         val problems = buildList {
             if (health != null && health != "2") add(Severity.BAD to "Sistem melaporkan baterai bermasalah (${healthLabel[health] ?: health}). Sebaiknya ganti baterai.")
@@ -174,6 +200,9 @@ object Components {
                 "Tegangan" to (b["voltage"]?.let { "$it mV" } ?: "-"),
                 "Tanggal produksi baterai" to (battDate?.format(monthYear) ?: "-"),
                 "Tanggal produksi mesin HP" to (board?.format(monthYear) ?: "-"),
+                "Pemakaian pertama baterai" to (off.firstUsed?.format(monthYear) ?: "tidak tersedia"),
+                "Siklus pengisian" to (off.cycleCount?.toString() ?: "tidak tersedia"),
+                "Data baterai resmi Android" to if (off.anyAvailable) "tersedia" else "tidak disediakan HP ini",
                 "Catatan" to "Baterai menggembung atau bocor cairan tidak bisa dideteksi lewat kabel. Cek fisik: bodi belakang terangkat, layar terdorong, atau bau kimia.",
             ),
         )
@@ -205,6 +234,11 @@ object Components {
             "Kecerahan maksimal (HDR)" to (nits?.let { "$it nits" } ?: "-"),
             "Sidik jari di dalam layar" to if (fp.underDisplay) "Ya" else "Tidak",
         )
+        val spec = ModelSpecs.find(r.props["ro.product.model"])
+        details["Refresh rate resmi"] = spec?.let { "${it.refreshHz} Hz" } ?: "belum ada di basis data"
+        // Cheap replacement panels often run at 60 Hz only.
+        if (spec != null && hz != null && hz < spec.refreshHz - 5)
+            return Component("Layar", "📱", Severity.WARN, "Layar hanya $hz Hz, padahal ${spec.name} aslinya ${spec.refreshHz} Hz. Layar pengganti murah sering seperti ini.", Confidence.KUAT, details)
         // Samsung's under-display fingerprint only works through the original OLED panel; aftermarket screens break it.
         val (sev, conf, text) = when {
             fp.underDisplay && fp.enrolled > 0 && fp.halDeaths == 0 ->

@@ -21,6 +21,8 @@ data class ScanResult(
     /** Raw shell output per probe key (see Adb.probes). */
     val raw: Map<String, String>,
     val estimatedCapacityMah: Int?,
+    /** adb serial used for follow-up actions (e.g. the fingerprint test). */
+    val serial: String = "",
 )
 
 object Log {
@@ -132,6 +134,8 @@ object Adb {
         "unknown_sources" to "cmd appops query-op REQUEST_INSTALL_PACKAGES allow",
         "vpn" to "dumpsys connectivity | grep -m3 -E 'NetworkAgentInfo.*Transports: VPN'",
         "su" to "which su",
+        "battprops" to BatteryProps.probe,
+        "tradein" to TradeIn.probe,
     )
 
     /** Plain-language name of each probe, shown while scanning. */
@@ -143,7 +147,8 @@ object Adb {
         "features" to "Memeriksa fitur hardware",
         "a11y" to "Memeriksa izin aksesibilitas", "notif_listeners" to "Memeriksa pembaca notifikasi", "proxy" to "Memeriksa proxy",
         "installers" to "Memeriksa asal aplikasi", "launcher" to "Mencari aplikasi tersembunyi", "overlay" to "Memeriksa izin tampil di atas aplikasi",
-        "unknown_sources" to "Memeriksa izin pasang aplikasi", "vpn" to "Memeriksa VPN", "su" to "Memeriksa akses root", "batterystats" to "Memeriksa kapasitas baterai",
+        "unknown_sources" to "Memeriksa izin pasang aplikasi", "vpn" to "Memeriksa VPN", "su" to "Memeriksa akses root",
+        "battprops" to "Membaca data baterai resmi Android", "tradein" to "Memeriksa Trade-in Mode", "batterystats" to "Memeriksa kapasitas baterai",
     )
 
     /** Total progress steps: getprop + battery + every probe. */
@@ -173,8 +178,20 @@ object Adb {
                     Log.d("  gagal: $e"); ""
                 }
             }
-            ScanResult(identity, props, battery, raw, estimateCapacityMah(battery))
+            ScanResult(identity, props, battery, raw, estimateCapacityMah(battery), serial)
         }
+    }
+
+    /** Total fingerprint accept/reject counters, or null when the phone reports no fingerprint stats. */
+    fun fingerprintCounts(serial: String): Pair<Int, Int>? {
+        val out = AdbServer.createDadb(deviceQuery = "host:transport:$serial", connectTimeout = 5_000, socketTimeout = 15_000).use { it.shell("dumpsys fingerprint").output }
+        return parseFingerprintCounts(out)
+    }
+
+    fun parseFingerprintCounts(out: String): Pair<Int, Int>? {
+        val acc = Regex("\"accept\":(\\d+)").findAll(out).sumOf { it.groupValues[1].toInt() }
+        val rej = Regex("\"reject\":(\\d+)").findAll(out).sumOf { it.groupValues[1].toInt() }
+        return if (out.contains("\"accept\"")) acc to rej else null
     }
 
     /** Turns a scan/connection failure into a title and an explanation for non-technical users. */

@@ -394,6 +394,12 @@ fun ScreeningPage(r: ScanResult) {
                 Text("HASIL SCREENING", color = vColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 Text(s.verdict, color = C.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(s.verdictDetail, color = C.muted, fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LinearProgressIndicator(progress = { s.coveragePercent / 100f }, modifier = Modifier.width(140.dp).height(6.dp).clip(RoundedCornerShape(3.dp)), color = C.accent, trackColor = C.panel2)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Cakupan pemeriksaan ${s.checkedParts}/${s.parts.size} bagian (${s.coveragePercent}%)", color = C.muted, fontSize = 12.sp)
+                }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = {
@@ -444,6 +450,24 @@ fun ScreeningPage(r: ScanResult) {
             }
         }
 
+        FingerprintTest(r)
+
+        // Earlier scans of the same phone on this Mac.
+        val history = remember(r) {
+            val now = PastScan(s.scannedAt.withNano(0), Components.batteryDate(r)?.toString() ?: "-", (r.battery["mSavedBatteryAsoc"] ?: BatteryProps.from(r).stateOfHealth?.toString()) ?: "-", s.verdict)
+            val before = ScanHistory.previousThenRecord(s.serial, now)
+            before to ScanHistory.changes(before, now)
+        }
+        Panel {
+            SectionTitle("Riwayat scan HP ini")
+            val (before, changes) = history
+            when {
+                before.isEmpty() -> Text("Ini scan pertama HP ini di komputer ini. Scan berikutnya akan dibandingkan dengan hasil hari ini.", color = C.muted, fontSize = 13.sp)
+                changes.isEmpty() -> Text("Sudah ${before.size} kali discan sebelumnya (terakhir ${before.last().at.toLocalDate()}). Tidak ada perubahan penting.", color = C.ok, fontSize = 13.sp)
+                else -> changes.forEach { Text("⚠ $it", color = C.warn, fontSize = 13.sp) }
+            }
+        }
+
         // Usage history.
         Panel {
             SectionTitle("Riwayat pemakaian")
@@ -485,6 +509,79 @@ fun ScreeningPage(r: ScanResult) {
                     Spacer(Modifier.width(10.dp))
                     Text(item, color = if (done) C.muted else C.text, fontSize = 14.sp)
                 }
+            }
+        }
+    }
+}
+
+sealed interface FpTest {
+    data object Idle : FpTest
+    data class Waiting(val secondsLeft: Int) : FpTest
+    data object Passed : FpTest
+    data object Rejected : FpTest
+    data object NoTouch : FpTest
+    data object Unsupported : FpTest
+    data class Failed(val reason: String) : FpTest
+}
+
+/**
+ * Guided under-display fingerprint test: the user unlocks the phone with a finger while we watch
+ * the accept/reject counters in `dumpsys fingerprint`. Aftermarket panels usually block the sensor.
+ */
+@Composable
+fun FingerprintTest(r: ScanResult) {
+    val fp = remember(r) { Components.parseFingerprint(r.raw["fingerprint"].orEmpty()) }
+    var st by remember(r) { mutableStateOf<FpTest>(FpTest.Idle) }
+    val scope = rememberCoroutineScope()
+    if (!fp.present) return
+    Panel {
+        SectionTitle("👆  Uji sidik jari${if (fp.underDisplay) " di layar" else ""}")
+        Text(
+            if (fp.underDisplay) "Sensor ada di bawah layar. Layar pengganti murah biasanya membuat sensor ini mati, jadi uji ini membantu memastikan layar asli."
+            else "Memastikan sensor sidik jari masih berfungsi.",
+            color = C.muted, fontSize = 12.sp,
+        )
+        val start: () -> Unit = {
+            scope.launch {
+                runCatching {
+                    val base = withContext(Dispatchers.IO) { Adb.fingerprintCounts(r.serial) }
+                    if (base == null || fp.enrolled == 0) { st = FpTest.Unsupported; return@launch }
+                    for (left in 30 downTo 1) {
+                        st = FpTest.Waiting(left)
+                        delay(1000)
+                        if (left % 2 == 0) {
+                            val now = withContext(Dispatchers.IO) { Adb.fingerprintCounts(r.serial) } ?: continue
+                            if (now.first > base.first) { st = FpTest.Passed; return@launch }
+                            if (now.second > base.second) { st = FpTest.Rejected; return@launch }
+                        }
+                    }
+                    st = FpTest.NoTouch
+                }.onFailure { st = FpTest.Failed(Adb.friendlyError(it).second) }
+            }
+        }
+        when (val t = st) {
+            FpTest.Idle -> Button(onClick = start, shape = RoundedCornerShape(10.dp)) { Text("Mulai uji sidik jari") }
+            is FpTest.Waiting -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = C.accent)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Kunci layar HP (tekan tombol power), lalu buka dengan sidik jari.", color = C.text, fontWeight = FontWeight.SemiBold)
+                    Text("Menunggu sentuhan... ${t.secondsLeft} detik", color = C.muted, fontSize = 12.sp)
+                }
+            }
+            FpTest.Passed -> Notice(C.ok, "Sidik jari terbaca dan cocok. Sensor berfungsi${if (fp.underDisplay) ": indikasi kuat layar masih asli" else ""}.", "Indikasi kuat")
+            FpTest.Rejected -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Notice(C.warn, "Sensor membaca jari tapi tidak cocok. Sensor hidup; coba lagi dengan jari yang terdaftar.", "Sensor berfungsi, jari tidak dikenali")
+                OutlinedButton(onClick = start) { Text("Coba lagi", color = C.text) }
+            }
+            FpTest.NoTouch -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Notice(C.warn, "Tidak ada sentuhan terbaca dalam 30 detik. Jika sudah mencoba, sensor kemungkinan mati${if (fp.underDisplay) " (sering terjadi pada layar KW)" else ""}.", "Indikasi lemah: bisa juga karena belum dicoba")
+                OutlinedButton(onClick = start) { Text("Coba lagi", color = C.text) }
+            }
+            FpTest.Unsupported -> Notice(C.muted, if (fp.enrolled == 0) "Belum ada sidik jari terdaftar. Daftarkan satu jari di Settings > Security > Fingerprints, lalu scan ulang." else "HP ini tidak melaporkan data uji sidik jari.", "Tidak bisa dicek otomatis")
+            is FpTest.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Notice(C.bad, "Uji gagal: ${t.reason}", "Koneksi ke HP")
+                OutlinedButton(onClick = start) { Text("Coba lagi", color = C.text) }
             }
         }
     }

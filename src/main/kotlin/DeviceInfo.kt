@@ -39,6 +39,8 @@ object DeviceInfo {
             InfoRow("Firmware", prop("ro.build.PDA"), "Versi software resmi dari Samsung."),
             InfoRow("Patch keamanan", patch, "Makin baru makin aman dari virus dan pembobolan."),
             InfoRow("Android awal", "SDK ${prop("ro.product.first_api_level")}", "Versi Android saat HP pertama dijual."),
+            InfoRow("Trade-in Mode", if (TradeIn.parse(raw["tradein"].orEmpty()) != null) "Tersedia" else "Tidak tersedia", "Mode cek HP bekas resmi Android 16. Memberi data baterai, umur penyimpanan, dan status FRP."),
+            InfoRow("Data baterai resmi", if (BatteryProps.from(r).anyAvailable) "Tersedia" else "Tidak disediakan", "Data kesehatan baterai resmi Android 14+. Tergantung dukungan model."),
             InfoRow("Lama menyala", raw["uptime"]?.trim()?.split(" ")?.firstOrNull()?.toDoubleOrNull()?.let { uptime(it.toLong()) } ?: "-", "Waktu sejak HP terakhir dinyalakan ulang."),
         ))
 

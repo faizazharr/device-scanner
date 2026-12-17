@@ -27,7 +27,11 @@ data class Screening(
     val security: Component,
     val recommendations: List<String>,
     val manualChecks: List<String>,
-)
+) {
+    /** Parts the scan could actually judge, so the verdict is honest about what it did not cover. */
+    val checkedParts get() = parts.count { it.status != PartStatus.BELUM }
+    val coveragePercent get() = if (parts.isEmpty()) 0 else checkedParts * 100 / parts.size
+}
 
 private val idDate = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("id"))
 
@@ -36,8 +40,9 @@ object ScreeningReport {
         val today = now.toLocalDate()
         val comps = Components.from(r, today).associateBy { it.name }
         val board = Components.boardDate(r.props)
-        val battDate = Components.parseDate(r.battery["LLB CAL"])
-        val battReplaced = if (board != null && battDate != null) kotlin.math.abs(board.toEpochDay() - battDate.toEpochDay()) > 120 else null
+        val battDate = Components.batteryDate(r)
+        val off = BatteryProps.from(r)
+        val tradeIn = TradeIn.parse(r.raw["tradein"].orEmpty())
         val knox = r.props["ro.boot.warranty_bit"]
 
         fun fromComponent(name: String, glyph: String, c: Component?, okText: String = c?.summary.orEmpty()) = when (c?.severity) {
@@ -49,10 +54,12 @@ object ScreeningReport {
         val parts = listOf(
             if (board != null) Part("Mesin & papan utama", "🧩", PartStatus.ASLI, "Data pabrik utuh. Mesin dirakit ${board.format(idDate)}.", Confidence.KUAT)
             else Part("Mesin & papan utama", "🧩", PartStatus.BELUM, "Tanggal pabrik tidak tersedia di HP ini.", Confidence.LEMAH),
-            when (battReplaced) {
-                true -> Part("Baterai", "🔋", PartStatus.DIGANTI, "Baterai dibuat ${battDate!!.format(idDate)}, jauh dari tanggal mesin (${board!!.format(idDate)}). Berarti sudah pernah diganti.", Confidence.KUAT)
-                false -> Part("Baterai", "🔋", PartStatus.ASLI, "Tanggal baterai sama dengan tanggal mesin (${battDate!!.format(idDate)}). Masih bawaan pabrik.", Confidence.KUAT)
-                null -> Part("Baterai", "🔋", PartStatus.BELUM, "Tanggal produksi baterai tidak terbaca. Cek di Settings > Battery > Battery information.", Confidence.LEMAH)
+            Components.batteryReplaced(r).let { (rep, why) ->
+                when (rep) {
+                    true -> Part("Baterai", "🔋", PartStatus.DIGANTI, "$why Berarti sudah pernah diganti.", Confidence.KUAT)
+                    false -> Part("Baterai", "🔋", PartStatus.ASLI, "$why Masih bawaan pabrik.", Confidence.KUAT)
+                    null -> Part("Baterai", "🔋", PartStatus.BELUM, "$why Cek di Settings > Battery > Battery information.", Confidence.LEMAH)
+                }
             },
             fromComponent("Layar", "📱", comps["Layar"]),
             fromComponent("Sensor sidik jari", "👆", comps["Sidik jari"]),
@@ -85,7 +92,10 @@ object ScreeningReport {
         val usage = listOf(
             Usage("Umur HP sejak dibuat", board?.let { Components.age(it, today) }, "Tanggal pabrik tidak tersedia. Cek tanggal di dus atau nota pembelian."),
             Usage("Umur baterai", battDate?.let { Components.age(it, today) }, "Tanggal baterai tidak tersedia di HP ini."),
-            Usage("Kesehatan baterai", r.battery["mSavedBatteryAsoc"]?.let { "$it% dari kapasitas asli" }, "HP ini tidak melaporkan kesehatan baterai. Cek lewat aplikasi Samsung Members > Diagnostik."),
+            Usage("Pemakaian pertama baterai", off.firstUsed?.format(idDate), "HP ini tidak menyimpan tanggal pemakaian pertama (fitur Android 14+, tergantung model)."),
+            Usage("Siklus pengisian", off.cycleCount?.let { "$it kali" }, "HP ini tidak melaporkan jumlah siklus lewat kabel. Cek di Settings > Battery > Battery information (One UI 7)."),
+            Usage("Sisa umur penyimpanan", tradeIn?.storageLifeRemaining?.let { "$it%" }, "Butuh Trade-in Mode Android 16. HP ini belum mendukung."),
+            Usage("Kesehatan baterai", (r.battery["mSavedBatteryAsoc"] ?: off.stateOfHealth?.toString())?.let { "$it% dari kapasitas asli" }, "HP ini tidak melaporkan kesehatan baterai. Cek lewat aplikasi Samsung Members > Diagnostik."),
             Usage("Suhu baterai tertinggi", r.battery["mSavedBatteryMaxTemp"]?.toIntOrNull()?.let { "%.1f °C".format(it / 10.0) }, "Riwayat suhu tidak tersedia."),
             Usage("Menyala sejak restart terakhir", uptime?.let { DeviceInfo.uptime(it) }, "Tidak terbaca."),
             Usage("Total lama layar menyala", null, "Android tidak menyimpan total pemakaian sejak HP baru. Perkiraan terbaik adalah umur HP dan umur baterai di atas."),
@@ -140,7 +150,7 @@ object ScreeningReport {
             logo?.let { append("<img src=\"$it\" alt=\"\">") }
             append("<div><h1>Laporan Screening HP</h1><div class=\"sub\">${esc(s.model)} · No. seri ${esc(s.serial)} · Dipindai ${s.scannedAt.format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("id")))}</div></div></header>")
             append("<p class=\"noprint sub\">Untuk menyimpan sebagai PDF: tekan Cmd+P lalu pilih Simpan sebagai PDF.</p>")
-            append("<div class=\"verdict ${sevClass(s.verdictSeverity)}\"><h2 class=\"${sevClass(s.verdictSeverity)}\">${esc(s.verdict)}</h2>${esc(s.verdictDetail)}</div>")
+            append("<div class=\"verdict ${sevClass(s.verdictSeverity)}\"><h2 class=\"${sevClass(s.verdictSeverity)}\">${esc(s.verdict)}</h2>${esc(s.verdictDetail)}<div class=\"sub\">Cakupan pemeriksaan: ${s.checkedParts} dari ${s.parts.size} bagian (${s.coveragePercent}%)</div></div>")
             append("<h3>Status keaslian komponen</h3><table><tr><th>Komponen</th><th>Status</th><th>Keterangan</th></tr>")
             s.parts.forEach { p ->
                 append("<tr><td>${p.glyph} ${esc(p.name)}</td><td><span class=\"pill ${statusClass(p.status)}\">${p.status.label}</span><div class=\"conf\">${p.confidence.label}</div></td><td>${esc(p.reason)}</td></tr>")
