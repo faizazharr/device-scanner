@@ -194,7 +194,13 @@ fun Report(r: ScanResult) {
             }
         }
 
+        var tab by remember { mutableStateOf(0) }
+        Tabs(listOf("Ringkasan kondisi", "Detail perangkat"), tab) { tab = it }
+        if (tab == 1) { DetailPage(r); return@Column }
+
         Verdict(components)
+        // Lock/finance status matters most to buyers, so it sits right under the verdict.
+        components.filter { it.checks.isNotEmpty() }.forEach { ComponentCard(it, Modifier.fillMaxWidth()) }
 
         // Battery hero: two gauges + stat tiles.
         Panel {
@@ -221,7 +227,7 @@ fun Report(r: ScanResult) {
 
         // Component grid, two per row; tap a card for technical details.
         Text("Status komponen", color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        components.chunked(2).forEach { pair ->
+        components.filter { it.checks.isEmpty() }.chunked(2).forEach { pair ->
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 pair.forEach { ComponentCard(it, Modifier.weight(1f).fillMaxHeight()) }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -230,6 +236,126 @@ fun Report(r: ScanResult) {
         Legend()
     }
 }
+
+@Composable
+fun Tabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.panel).padding(4.dp)) {
+        labels.forEachIndexed { i, l ->
+            val on = i == selected
+            Text(
+                l, color = if (on) C.bg else C.muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(if (on) C.accent else Color.Transparent)
+                    .clickable { onSelect(i) }.padding(horizontal = 18.dp, vertical = 9.dp),
+            )
+        }
+    }
+}
+
+// ---------- Detail page ----------
+
+@Composable
+fun DetailPage(r: ScanResult) {
+    val sections = remember(r) { DeviceInfo.sections(r) }
+    val cameras = remember(r) { DeviceInfo.cameras(r.raw["camera"].orEmpty()) }
+    val features = remember(r) { DeviceInfo.features(r.raw["features"].orEmpty()) }
+    val sensors = remember(r) { Components.parseSensors(r.raw["sensors"].orEmpty()) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        sections.chunked(2).forEach { pair ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                pair.forEach { InfoCard(it, Modifier.weight(1f).fillMaxHeight()) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        if (cameras.isNotEmpty()) Panel {
+            SectionTitle("📷  Kamera (${cameras.size})")
+            Text("Megapiksel di bawah adalah resolusi foto standar. Angka di iklan bisa lebih besar karena kamera menggabungkan beberapa piksel jadi satu. Sebagian kamera di daftar bisa berupa mode khusus dari lensa yang sama, sesuai laporan sistem.", color = C.muted, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                cameras.forEach { cam ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(C.panel2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Kamera ${cam.facing.lowercase()}", color = C.muted, fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(cam.megapixels?.let { "%.0f".format(it) } ?: "-", color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            Text(" MP", color = C.muted, modifier = Modifier.padding(bottom = 5.dp))
+                        }
+                        Text(listOfNotNull(cam.aperture, cam.focalMm).joinToString(" · "), color = C.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (cam.flash) Tag("Flash", C.warn)
+                            if (cam.ois) Tag("OIS", C.ok)
+                        }
+                    }
+                }
+            }
+            Text("f/ = bukaan lensa, makin kecil angkanya makin terang di tempat gelap. OIS = penahan getar agar foto tidak blur.", color = C.muted, fontSize = 11.sp)
+        }
+
+        if (features.isNotEmpty()) Panel {
+            SectionTitle("✅  Fitur hardware")
+            Text("Fitur yang dimiliki HP ini menurut sistem. Abu-abu berarti tidak ada di model ini.", color = C.muted, fontSize = 12.sp)
+            features.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { f ->
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (f.present) C.ok.copy(alpha = 0.12f) else C.panel2).padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(if (f.present) "✓" else "–", color = if (f.present) C.ok else C.muted, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(8.dp))
+                            Text(f.label, color = if (f.present) C.text else C.muted, fontSize = 13.sp)
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+
+        if (sensors.isNotEmpty()) {
+            var all by remember { mutableStateOf(false) }
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("🧭  Daftar sensor (${sensors.size})", Modifier.weight(1f))
+                    Text(if (all) "ringkas" else "tampilkan semua", color = C.accent, fontSize = 12.sp, modifier = Modifier.clickable { all = !all })
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                    Text("Fungsi", color = C.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text("Nama chip", color = C.muted, fontSize = 11.sp, modifier = Modifier.weight(2f))
+                    Text("Pembuat", color = C.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                }
+                (if (all) sensors else sensors.distinctBy { it.type }.take(10)).forEachIndexed { i, sn ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (i % 2 == 0) C.panel2 else Color.Transparent).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Text(DeviceInfo.sensorLabel(sn.type), color = C.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(sn.name, color = C.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(2f))
+                        Text(sn.vendor, color = C.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun InfoCard(s: InfoSection, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.panel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(C.accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) { Text(s.glyph, fontSize = 17.sp) }
+            Spacer(Modifier.width(10.dp))
+            Text(s.title, color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+        s.rows.forEach { row ->
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(row.label, color = C.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(row.value, color = C.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
+                }
+                if (row.hint.isNotEmpty()) Text(row.hint, color = C.muted.copy(alpha = 0.75f), fontSize = 11.sp, lineHeight = 15.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun Tag(t: String, color: Color) = Text(t, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 2.dp))
 
 @Composable
 fun Verdict(components: List<Component>) {
@@ -295,6 +421,21 @@ fun ComponentCard(c: Component, modifier: Modifier) {
                 ConfidenceChip(c.confidence)
             }
             Text(c.summary, color = C.text, fontSize = 14.sp, lineHeight = 20.sp)
+            c.checks.forEach { ch ->
+                val col = ch.severity.color()
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.panel2).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(col.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                        Text(when (ch.severity) { Severity.OK -> "✓"; Severity.WARN -> "!"; Severity.BAD -> "✕"; Severity.UNKNOWN -> "?" }, color = col, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(ch.name, color = C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(ch.text, color = C.muted, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    ConfidenceChip(ch.confidence)
+                }
+            }
             Text(if (open) "Sembunyikan detail ▲" else "Lihat detail teknis ▼", color = C.accent, fontSize = 12.sp)
             if (open) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.bg).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 c.details.forEach { (k, v) ->

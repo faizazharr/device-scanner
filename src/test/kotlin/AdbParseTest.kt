@@ -95,4 +95,33 @@ HAL deaths since last reboot: 0"""
         val c = Components.network(scan(props = mapOf("gsm.sim.state" to "LOADED,LOADED", "gsm.operator.alpha" to "A,B"), raw = mapOf("telephony" to tel)))
         assertEquals("1 dari 2 SIM", c.details["Terhubung jaringan"])
     }
+
+    @Test fun lockCleanPhone() {
+        val c = Components.locks(scan(
+            props = mapOf("knox.kg.state" to "Completed", "gsm.sim.state" to "LOADED"),
+            raw = mapOf(
+                "device_policy" to "  Enabled Device Admins (User 0, provisioningState: 3):\n    com.google.android.gms/.mdm.receivers.MdmDeviceAdminReceiver:\n      uid=1\n  Device Owner Type: -1",
+                "accounts" to "",
+            ),
+        ))
+        assertEquals(Severity.OK, c.severity)
+    }
+
+    @Test fun lockFinancedAndAdmin() {
+        val c = Components.locks(scan(
+            props = mapOf("knox.kg.state" to "Active"),
+            raw = mapOf(
+                "device_policy" to "  Enabled Device Admins (User 0, provisioningState: 3):\n    com.lender.app/.Admin:\n      uid=1\n  Other:",
+                "accounts" to "    Account {name=x, type=com.google}",
+            ),
+        ))
+        assertEquals(Severity.BAD, c.severity)
+        assertEquals(true, c.checks.any { it.text.contains("com.lender.app") })
+        assertEquals(true, c.checks.any { it.name.startsWith("Akun") && it.severity == Severity.WARN })
+    }
+
+    @Test fun lockDeviceOwnerIsCertain() {
+        val c = Components.locks(scan(raw = mapOf("device_policy" to "Device Owner: \n    admin=ComponentInfo{com.mdm.x/com.mdm.x.Admin}")))
+        assertEquals(Severity.BAD, c.checks.first { it.name == "Pengelola perangkat" }.severity)
+    }
 }

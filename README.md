@@ -39,8 +39,15 @@ Hasil ditampilkan per komponen dengan warna (hijau normal, kuning perhatian, mer
 | Jaringan seluler | `gsm.sim.state`, `dumpsys telephony.registry`: SIM, operator, sinyal. |
 | Wi-Fi & Bluetooth | Status nyala (perlu dinyalakan untuk dicek). |
 | Sistem & keamanan | Knox warranty bit, patch keamanan, bootloader, CSC. |
+| Kunci & finansial | `knox.kg.state` (Knox Guard, kunci kredit Samsung: Active/Locked = masih cicilan/terkunci), device owner dan device admin dari `dumpsys device_policy`, aplikasi pengunci (Device Lock, Android Device Policy), akun Google/Samsung yang masih login (FRP, hanya jenis akun, email tidak dibaca), kunci operator dari `gsm.sim.state`. Blokir IMEI Kemenperin tidak bisa dicek lewat kabel. |
+
+Tab **Detail perangkat** berisi inventaris lengkap: identitas, sistem operasi, keamanan (verified boot, bootloader, enkripsi), prosesor/GPU/RAM, layar, baterai (kapasitas desain vs estimasi), penyimpanan, konektivitas, spesifikasi tiap kamera, fitur hardware, dan daftar semua sensor. Tiap baris diberi penjelasan singkat untuk orang awam.
+
+Tidak bisa dibaca tanpa root: IMEI (pakai *#06#), jumlah siklus baterai pasti, pembuat panel layar dan chip memori.
 
 Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, perlu cek fisik.
 
 ![Ringkasan](docs/ringkasan.jpg)
 ![Komponen](docs/komponen.jpg)
+![Kunci & finansial](docs/kunci-finansial.jpg)
+![Detail perangkat](docs/detail-perangkat.jpg)

@@ -17,7 +17,11 @@ data class Component(
     val summary: String,
     val confidence: Confidence,
     val details: Map<String, String>,
+    /** Sub-checks shown as a checklist (used by the lock/finance card). */
+    val checks: List<Check> = emptyList(),
 )
+
+data class Check(val name: String, val severity: Severity, val text: String, val confidence: Confidence)
 
 // android.os.BatteryManager constants, as printed by dumpsys battery.
 val statusLabel = mapOf("1" to "Tidak diketahui", "2" to "Mengisi daya", "3" to "Tidak mengisi", "4" to "Tidak mengisi", "5" to "Penuh")
@@ -27,7 +31,7 @@ private val monthYear = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLangu
 
 object Components {
     fun from(r: ScanResult, today: LocalDate = LocalDate.now()) = listOf(
-        battery(r), screen(r), fingerprint(r), camera(r), sensors(r), storage(r), network(r), wireless(r), security(r, today),
+        locks(r), battery(r), screen(r), fingerprint(r), camera(r), sensors(r), storage(r), network(r), wireless(r), security(r, today),
     )
 
     /** Mainboard factory date: Samsung writes the RF calibration date at the factory. */
@@ -42,6 +46,90 @@ object Components {
     fun age(from: LocalDate, today: LocalDate): String {
         val p = Period.between(from, today)
         return if (p.years > 0) "${p.years} tahun ${p.months} bulan" else "${p.months} bulan"
+    }
+
+    // ---------- Locks & finance ----------
+
+    /** Apps used by lenders/companies to lock phones remotely. Presence alone is a hint, not proof. */
+    private val lockApps = mapOf(
+        "com.google.android.devicelockcontroller" to "Device Lock (kunci kredit Google)",
+        "com.google.android.apps.work.clouddpc" to "Android Device Policy (MDM)",
+    )
+
+    /** Find My Device (Google), Find My Mobile and the Knox Guard client (Samsung) are normal device admins; KG state is checked separately. */
+    private val benignAdmins = setOf("com.google.android.gms", "com.samsung.android.fmm", "com.samsung.android.kgclient")
+
+    fun locks(r: ScanResult): Component {
+        val p = r.props
+        val checks = mutableListOf<Check>()
+
+        // Samsung Knox Guard: the remote-lock system Samsung Finance+ and leasing partners use.
+        val kg = p["knox.kg.state"]
+        checks += when (kg?.lowercase()) {
+            "completed" -> Check("Knox Guard (kredit Samsung)", Severity.OK, "Tidak terikat cicilan Samsung, atau cicilannya sudah dilepas.", Confidence.KUAT)
+            "prenormal" -> Check("Knox Guard (kredit Samsung)", Severity.OK, "Tidak terdaftar program kredit Samsung.", Confidence.LEMAH)
+            "active" -> Check("Knox Guard (kredit Samsung)", Severity.BAD, "HP masih terdaftar cicilan aktif. Bisa dikunci jarak jauh oleh leasing jika cicilan macet.", Confidence.KUAT)
+            "locked" -> Check("Knox Guard (kredit Samsung)", Severity.BAD, "HP sedang dikunci oleh leasing/pemberi kredit.", Confidence.PASTI)
+            "checking" -> Check("Knox Guard (kredit Samsung)", Severity.WARN, "Status kredit belum terverifikasi. Sambungkan HP ke internet lalu scan ulang.", Confidence.LEMAH)
+            null, "" -> Check("Knox Guard (kredit Samsung)", Severity.UNKNOWN, "Tidak tersedia di HP ini.", Confidence.LEMAH)
+            else -> Check("Knox Guard (kredit Samsung)", Severity.WARN, "Status tidak biasa ($kg). Tanyakan riwayat kredit ke penjual.", Confidence.LEMAH)
+        }
+
+        // Device owner / admins: how MDM and lender apps take control of a phone.
+        val dp = r.raw["device_policy"].orEmpty()
+        val owner = Regex("Device Owner:\\s*\\n?\\s*admin=ComponentInfo\\{([^/}]+)").find(dp)?.groupValues?.get(1)
+        // Admin entries look like "    com.pkg/.Receiver:"; the section ends at the next 2-space heading.
+        val adminSection = dp.substringAfter("Enabled Device Admins", "").let { it.substring(0, Regex("\n  \\S").find(it)?.range?.first ?: it.length) }
+        val admins = Regex("^\\s+([\\w.]+)/[\\w.$]+:\\s*$", RegexOption.MULTILINE).findAll(adminSection)
+            .map { it.groupValues[1] }.filter { it !in benignAdmins }.toSet()
+        checks += when {
+            owner != null -> Check("Pengelola perangkat", Severity.BAD, "HP dikendalikan aplikasi $owner. Bisa dikunci atau dihapus jarak jauh.", Confidence.PASTI)
+            admins.isNotEmpty() -> Check("Pengelola perangkat", Severity.WARN, "Ada aplikasi dengan izin admin: ${admins.joinToString()}. Pastikan bukan aplikasi kredit.", Confidence.KUAT)
+            else -> Check("Pengelola perangkat", Severity.OK, "Tidak ada aplikasi perusahaan atau leasing yang mengendalikan HP.", Confidence.PASTI)
+        }
+
+        val pkgs = r.raw["packages"].orEmpty().lines().map { it.removePrefix("package:").trim() }.toSet()
+        val found = lockApps.filterKeys { it in pkgs }.values
+        if (found.isNotEmpty()) checks += Check("Aplikasi pengunci", Severity.WARN, "Terpasang: ${found.joinToString()}. Biasa dipakai untuk HP cicilan.", Confidence.LEMAH)
+
+        // FRP / reactivation lock: phone stays tied to the owner's account after a factory reset.
+        val types = Regex("type=([\\w.]+)").findAll(r.raw["accounts"].orEmpty()).map { it.groupValues[1] }.toList()
+        val google = types.count { it == "com.google" }
+        val samsung = types.count { it == "com.osp.app.signin" }
+        checks += if (google + samsung > 0) Check(
+            "Akun pemilik (FRP)", Severity.WARN,
+            listOfNotNull("$google akun Google".takeIf { google > 0 }, "akun Samsung".takeIf { samsung > 0 }).joinToString(" dan ") +
+                " masih login. Saat jual-beli, pemilik harus logout dulu, kalau tidak HP terkunci setelah direset.",
+            Confidence.PASTI,
+        ) else Check("Akun pemilik (FRP)", Severity.OK, "Tidak ada akun Google atau Samsung yang login. Aman untuk direset.", Confidence.PASTI)
+
+        val sim = p["gsm.sim.state"].orEmpty()
+        checks += when {
+            sim.contains("NETWORK_LOCKED") || sim.contains("PERSO_LOCKED") -> Check("Kunci operator", Severity.BAD, "HP terkunci ke satu operator. SIM lain tidak bisa dipakai.", Confidence.PASTI)
+            sim.contains("LOADED") || sim.contains("READY") -> Check("Kunci operator", Severity.OK, "SIM yang terpasang terbaca normal, HP tidak terkunci operator.", Confidence.KUAT)
+            else -> Check("Kunci operator", Severity.UNKNOWN, "Pasang SIM untuk mengecek apakah HP terkunci operator.", Confidence.LEMAH)
+        }
+
+        checks += Check("Blokir IMEI (Kemenperin)", Severity.UNKNOWN, "Tidak bisa dicek lewat kabel. Tekan *#06# di HP, lalu cek IMEI di imei.kemenperin.go.id.", Confidence.LEMAH)
+
+        val worst = checks.maxOf { it.severity }.takeIf { it != Severity.UNKNOWN } ?: Severity.OK
+        val summary = when (worst) {
+            Severity.BAD -> checks.first { it.severity == Severity.BAD }.text
+            Severity.WARN -> "Tidak ada blokir aktif, tapi ada yang perlu diselesaikan sebelum jual-beli."
+            else -> "Tidak ada tanda HP kredit, dikunci leasing, atau dikendalikan pihak lain."
+        }
+        val conf = checks.filter { it.severity == worst }.minOfOrNull { it.confidence.ordinal }?.let { Confidence.entries[it] } ?: Confidence.LEMAH
+        return Component(
+            "Kunci & finansial", "🔒", worst, summary, conf,
+            linkedMapOf(
+                "knox.kg.state" to (kg ?: "-"),
+                "ro.boot.kg" to (p["ro.boot.kg"] ?: "-"),
+                "Device owner" to (owner ?: "tidak ada"),
+                "Device admin" to (admins.joinToString().ifBlank { "tidak ada" }),
+                "Kunci layar" to if (p["sys.locksecured"] == "true") "Aktif" else "Tidak",
+            ),
+            checks,
+        )
     }
 
     // ---------- Battery ----------

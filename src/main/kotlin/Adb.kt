@@ -77,6 +77,22 @@ object Adb {
         "bluetooth" to "settings get global bluetooth_on",
         "telephony" to "dumpsys telephony.registry",
         "wmsize" to "wm size",
+        "density" to "wm density",
+        "cpus" to "cat /sys/devices/system/cpu/possible",
+        "cpufreq" to "cat /sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq",
+        "gpu" to "dumpsys SurfaceFlinger | grep -m1 GLES:",
+        "batterystats" to "dumpsys batterystats | grep -m1 'Estimated battery capacity'",
+        "features" to "pm list features",
+        "nfc" to "dumpsys nfc 2>/dev/null | grep -m1 'State:'",
+        "location" to "settings get secure location_mode",
+        "usb" to "dumpsys usb | grep -m1 current_functions",
+        "apps_user" to "pm list packages -3 | wc -l",
+        "apps_all" to "pm list packages | wc -l",
+        "uptime" to "cat /proc/uptime",
+        "device_policy" to "dumpsys device_policy",
+        // Only account types are used; names (emails) are never shown or logged.
+        "accounts" to "dumpsys account | grep -E 'Account \\{'",
+        "packages" to "pm list packages",
     )
 
     fun scan(serial: String): ScanResult {
