@@ -1,0 +1,50 @@
+# Exclude build artifacts, caches, and binary bundles from AI indexing/context
+.gradle/
+.kotlin/
+build/
+out/
+gradle/wrapper/gradle-wrapper.jar
+*.app/
+*.dmg
+*.pkg
+*.jar
+*.icns
+
+# IDE, VCS & OS metadata
+.idea/
+.vscode/
+.git/
+.DS_Store
+
+# Secrets, credentials & signing materials
+local.properties
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.certSigningRequest
+google-services.json
+GoogleService-Info.plist
+service-account*.json
+
+# Privacy-sensitive device outputs, logs & unredacted captures
+*.log
+*.hprof
+Laporan-*.html
+*.pdf
+history/
+scan-results/
+dumps/
+scratch/
+tmp/
+adb-dump*.txt
+dumpsys*.txt
+getprop*.txt
+docs/screenshots-raw/
+docs/private/

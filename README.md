@@ -49,7 +49,7 @@ Hasil ditampilkan per komponen dengan warna (hijau normal, kuning perhatian, mer
 | Jaringan seluler | `gsm.sim.state`, `dumpsys telephony.registry`: SIM, operator, sinyal. |
 | Wi-Fi & Bluetooth | Status nyala (perlu dinyalakan untuk dicek). |
 | Sistem & keamanan | Knox warranty bit, patch keamanan, bootloader, CSC. |
-| Kunci & finansial | `knox.kg.state` (Knox Guard, kunci kredit Samsung: Active/Locked = masih cicilan/terkunci), device owner dan device admin dari `dumpsys device_policy`, aplikasi pengunci (Device Lock, Android Device Policy), akun Google/Samsung yang masih login (FRP, hanya jenis akun, email tidak dibaca), kunci operator dari `gsm.sim.state`. Blokir IMEI Kemenperin tidak bisa dicek lewat kabel. |
+| Kunci & finansial | `knox.kg.state` + `ro.boot.kg.bit` + riwayat `dumpsys knoxguard_service` (Active/Locked/Blink/Broken = bermasalah; Prenormal/Checking/Completing = perlu verifikasi), deteksi bypass (agen Knox Guard/KME/OTA dinonaktifkan atau dihapus dari user, Private DNS kustom, VPN lockdown, proxy, HP offline, setup awal belum selesai, integritas sistem/Knox), Device Owner & `Device Owner Type` (`FINANCED = 1`), Profile Owner (COPE/Work Profile), semua device admin, role Android 14+ (`FINANCED_DEVICE_KIOSK`, `SYSTEM_SUPERVISION`), pembatasan sistem (`dumpsys user`, `dumpsys restriction_policy`, `ProKioskManager`), aplikasi pengunci kredit & MDM (Samsung Finance+, PayJoy, Trustonic Telecoms, NuovoPay, Device Lock Controller aktif, Intune/Workspace ONE/SOTI/Hexnode/SureMDM/Scalefusion/ManageEngine, alat penonaktif paket), unit demo (LDU/Retail), akun Google/Samsung (FRP, email disensor langsung di HP), dan kunci operator. Pendaftaran server jarak jauh (KME/Zero-Touch/database leasing) dan blokir IMEI Kemenperin tidak bisa dipastikan hanya lewat kabel — perlu cek Download Mode & reset pabrik saat online. |
 
 Tab **Detail perangkat** dibuka dengan 8 kotak spesifikasi singkat (layar, prosesor, RAM, penyimpanan, baterai, kamera, sistem, umur HP) dan daftar fitur yang dimiliki. Data teknis lengkap disembunyikan di balik tombol **Lihat**: identitas, sistem operasi, keamanan (verified boot, bootloader, enkripsi), prosesor/GPU/RAM, layar, baterai (kapasitas desain vs estimasi), penyimpanan, konektivitas, spesifikasi tiap kamera, fitur hardware, dan daftar semua sensor. Tiap baris diberi penjelasan singkat untuk orang awam.
 
@@ -57,12 +57,7 @@ Tidak bisa dibaca tanpa root: IMEI (pakai *#06#), jumlah siklus baterai pasti, p
 
 Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, perlu cek fisik.
 
-![Ringkasan](docs/ringkasan.jpg)
-![Komponen](docs/komponen.jpg)
-![Kunci & finansial](docs/kunci-finansial.jpg)
-![Detail perangkat](docs/detail-perangkat.jpg)
-![Laporan screening](docs/laporan-screening.jpg)
-![Laporan untuk pelanggan](docs/laporan-export.png)
+> **Catatan privasi saat berkontribusi:** Jangan commit screenshot yang masih menampilkan nomor seri asli HP, daftar aplikasi pribadi, atau hasil export `Laporan-*.html`, riwayat scan (`*.tsv`), dump `adb`/`dumpsys`/`getprop`, maupun file kunci/signing. Gunakan perangkat emulator atau sensor data pribadi terlebih dahulu sebelum menambahkan tangkapan layar ke `docs/`.
 
 ## Data resmi Android dan inovasi deteksi
 

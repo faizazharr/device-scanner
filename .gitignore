@@ -1,7 +1,75 @@
+# Gradle & Kotlin
 .gradle/
-build/
-.idea/
 .kotlin/
+build/
+out/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE & editors
+.idea/
 *.iml
+*.ipr
+*.iws
+.vscode/
+.fleet/
+.classpath
+.project
+.settings/
+
+# OS metadata
 .DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+Desktop.ini
+
+# Local config, secrets & signing materials
 local.properties
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.certSigningRequest
+google-services.json
+GoogleService-Info.plist
+service-account*.json
+
+# Packaged installers & binaries
+*.app/
+*.dmg
+*.pkg
+*.msi
+*.exe
+*.deb
+*.rpm
+
+# Logs, heap dumps & scratch files
+*.log
+*.hprof
+hs_err_pid*
+replay_pid*
+*.tmp
+*.bak
+*.swp
+*~
+scratch/
+tmp/
+dumps/
+
+# Device scan outputs & privacy-sensitive captures (never commit real user/device data)
+Laporan-*.html
+*.pdf
+history/
+scan-results/
+adb-dump*.txt
+dumpsys*.txt
+getprop*.txt
+docs/screenshots-raw/
+docs/private/
