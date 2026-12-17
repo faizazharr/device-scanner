@@ -20,7 +20,7 @@ Butuh JDK 17+ dan `adb` (Android SDK platform-tools atau `brew install android-p
 ./gradlew run
 ```
 
-Daftar perangkat diperbarui tiap 2 detik. Klik **Scan identitas & baterai**. Log debug tampil di panel kiri bawah dan di terminal.
+Daftar perangkat diperbarui tiap 2 detik. Klik **Scan sekarang**. Log debug tampil di panel kiri bawah dan di terminal.
 
 Tes parser: `./gradlew test`
 
