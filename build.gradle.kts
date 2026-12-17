@@ -19,12 +19,25 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "MainKt"
-        jvmArgs += listOf("-Xdock:name=Device Scanner")
+        // App identity when run from Gradle (menu bar, Dock, Cmd+Tab); the packaged .app gets it from nativeDistributions.
+        jvmArgs += listOf(
+            "-Xdock:name=Device Scanner",
+            "-Xdock:icon=${project.file("src/main/resources/icon.png").absolutePath}",
+            "-Dapple.awt.application.name=Device Scanner",
+        )
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
-            packageName = "DeviceScanner"
+            modules("java.instrument", "jdk.unsupported")
+            packageName = "Device Scanner"
             packageVersion = "1.0.0"
-            macOS { iconFile.set(project.file("packaging/icon.icns")) }
+            description = "Cek keaslian dan kondisi HP Android lewat USB"
+            vendor = "Device Scanner"
+            macOS {
+                bundleID = "id.devicescanner.app"
+                dockName = "Device Scanner"
+                appCategory = "public.app-category.utilities"
+                iconFile.set(project.file("packaging/icon.icns"))
+            }
         }
     }
 }

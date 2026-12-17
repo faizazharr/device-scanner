@@ -26,6 +26,14 @@ Daftar perangkat diperbarui tiap 2 detik. Klik **Scan sekarang**. Log debug tamp
 
 Tes parser: `./gradlew test`
 
+## Laporan screening
+
+Tab pertama setelah scan, seperti laporan teknisi servis: vonis besar (semua asli / ada yang diganti / mencurigakan / terkunci finansial), status tiap komponen (**Asli**, **Diganti**, **Mencurigakan**, **Belum bisa dicek**) dengan alasan sederhana, riwayat pemakaian (umur HP, umur baterai, kesehatan, suhu tertinggi), kunci finansial, rekomendasi, dan daftar cek manual. Tombol **Simpan laporan** menyimpan HTML ke `~/Documents/Device Scanner/` dan membukanya di browser (Cmd+P untuk PDF).
+
+## Tampilan per kondisi
+
+Menunggu HP (langkah aktifkan USB debugging), HP belum diizinkan, HP siap, sedang memindai (progres per langkah), gagal (ADB tidak jalan, HP tidak merespons, kabel tercabut, belum diizinkan) dengan tombol **Coba lagi**, dan data yang tidak tersedia ditampilkan abu-abu beserta alasan dan cara cek manual.
+
 ## Yang dicek
 
 Hasil ditampilkan per komponen dengan warna (hijau normal, kuning perhatian, merah bermasalah, abu-abu belum bisa dicek), satu kalimat bahasa awam, dan detail teknis yang bisa dibuka. Tiap hasil diberi label seberapa yakin: **Pasti**, **Indikasi kuat**, atau **Indikasi lemah**.
@@ -53,6 +61,8 @@ Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, per
 ![Komponen](docs/komponen.jpg)
 ![Kunci & finansial](docs/kunci-finansial.jpg)
 ![Detail perangkat](docs/detail-perangkat.jpg)
+![Laporan screening](docs/laporan-screening.jpg)
+![Laporan untuk pelanggan](docs/laporan-export.png)
 
 ## HP lain dan flagship (Galaxy S Ultra)
 
@@ -60,4 +70,4 @@ Pembacaan tidak terikat ke satu model. Data yang tidak tersedia di suatu HP tamp
 
 ## Logo dan paket aplikasi
 
-Logo digambar di `src/main/kotlin/Logo.kt`. Setelah mengubahnya, jalankan `./gradlew exportIcon` untuk membuat ulang `src/main/resources/icon.png` (ikon Dock) dan `packaging/icon.icns`. Paket `.dmg`: `./gradlew packageDmg`.
+Logo digambar di `src/main/kotlin/Logo.kt`. Setelah mengubahnya, jalankan `./gradlew exportIcon` untuk membuat ulang `src/main/resources/icon.png` (ikon Dock) dan `packaging/icon.icns`. Aplikasi `.app` dengan nama dan ikon sendiri: `./gradlew createDistributable` (hasil di `build/compose/binaries/main/app/`). Paket `.dmg`: `./gradlew packageDmg`.

@@ -96,15 +96,61 @@ object Adb {
         "packages" to "pm list packages",
     )
 
-    fun scan(serial: String): ScanResult {
-        val dadb = AdbServer.createDadb(deviceQuery = "host:transport:$serial")
+    /** Plain-language name of each probe, shown while scanning. */
+    private val probeLabels = mapOf(
+        "camera" to "Memeriksa kamera", "sensors" to "Memeriksa sensor", "display" to "Memeriksa layar",
+        "fingerprint" to "Memeriksa sidik jari", "diskstats" to "Memeriksa penyimpanan", "meminfo" to "Memeriksa RAM",
+        "wifi" to "Memeriksa Wi-Fi", "bluetooth" to "Memeriksa Bluetooth", "telephony" to "Memeriksa sinyal & SIM",
+        "device_policy" to "Memeriksa kunci & pengelola", "accounts" to "Memeriksa akun pemilik", "packages" to "Memeriksa aplikasi",
+        "features" to "Memeriksa fitur hardware", "batterystats" to "Memeriksa kapasitas baterai",
+    )
+
+    /** Total progress steps: getprop + battery + every probe. */
+    val totalSteps get() = 2 + probes.size
+
+    /**
+     * Reads everything over one ADB connection. A single failing probe leaves its data empty (shown gray);
+     * losing the phone or the connection throws, which the UI turns into an error state.
+     */
+    fun scan(serial: String, onStep: (step: Int, label: String) -> Unit = { _, _ -> }): ScanResult {
+        // socketTimeout makes a hung phone fail instead of blocking the scan forever.
+        val dadb = AdbServer.createDadb(deviceQuery = "host:transport:$serial", connectTimeout = 5_000, socketTimeout = 30_000)
         return dadb.use { d ->
             Log.d("[$serial] scan mulai")
+            onStep(1, "Membaca identitas HP")
             val props = parseGetprop(sh(d, "getprop"))
+            check(props.isNotEmpty()) { "getprop kosong" }
             val identity = identityProps.mapValues { (_, key) -> props[key].orEmpty().ifBlank { "-" } }
+            onStep(2, "Memeriksa baterai")
             val battery = parseKeyValues(sh(d, "dumpsys battery"))
-            val raw = probes.mapValues { (_, cmd) -> runCatching { sh(d, cmd) }.getOrElse { Log.d("  gagal: $it"); "" } }
+            var step = 2
+            val raw = probes.mapValues { (key, cmd) ->
+                onStep(++step, probeLabels[key] ?: "Membaca data perangkat")
+                try { sh(d, cmd) } catch (e: Exception) {
+                    // Connection-level failures mean the phone is gone: stop the whole scan.
+                    if (e is java.io.IOException) throw e
+                    Log.d("  gagal: $e"); ""
+                }
+            }
             ScanResult(identity, props, battery, raw, estimateCapacityMah(battery))
+        }
+    }
+
+    /** Turns a scan/connection failure into a title and an explanation for non-technical users. */
+    fun friendlyError(e: Throwable): Pair<String, String> {
+        val m = (e.message ?: e.toString()).lowercase()
+        return when {
+            e is java.net.SocketTimeoutException || "timed out" in m || "timeout" in m ->
+                "HP tidak merespons" to "Scan terlalu lama. Buka kunci layar HP, pastikan kabel terpasang kuat, lalu coba lagi."
+            "unauthorized" in m ->
+                "HP belum mengizinkan komputer ini" to "Buka kunci layar HP dan ketuk Izinkan pada pesan \"Allow USB debugging\"."
+            "offline" in m ->
+                "Koneksi ke HP terputus" to "Cabut lalu colok lagi kabel USB, kemudian coba lagi."
+            "not found" in m || "closed" in m || "broken pipe" in m || "connection reset" in m || e is java.io.EOFException ->
+                "HP terlepas saat scan" to "Kabel tercabut atau longgar. Colok kembali dan coba lagi."
+            e is java.net.ConnectException || "connection refused" in m ->
+                "Program ADB tidak berjalan" to "Komputer belum bisa berbicara dengan HP. Pastikan Android platform-tools terpasang (lihat README), lalu coba lagi."
+            else -> "Scan gagal" to "Terjadi kesalahan saat membaca HP. Coba lagi. Jika masih gagal, cabut-colok kabel dan restart HP."
         }
     }
 

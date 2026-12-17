@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,12 +67,19 @@ fun main() = application {
     }
 }
 
+sealed interface ScanState {
+    data object Idle : ScanState
+    data class Scanning(val serial: String, val step: Int, val label: String) : ScanState
+    data class Failed(val serial: String, val title: String, val detail: String, val technical: String) : ScanState
+    data class Done(val result: ScanResult) : ScanState
+}
+
 @Composable
 fun App() {
     var devices by remember { mutableStateOf(emptyList<DeviceEntry>()) }
-    var adbError by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<ScanResult?>(null) }
-    var scanning by remember { mutableStateOf(false) }
+    var adbError by remember { mutableStateOf<Throwable?>(null) }
+    var state by remember { mutableStateOf<ScanState>(ScanState.Idle) }
+    var refresh by remember { mutableStateOf(0) }
     val logs = remember { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
 
@@ -81,33 +89,54 @@ fun App() {
         onDispose { Log.listeners -= l }
     }
 
-    // Poll adb every 2s so plugging/authorizing the phone shows up on its own.
-    LaunchedEffect(Unit) {
+    // Poll adb every 2s so plugging/authorizing the phone shows up on its own; "Coba lagi" restarts it at once.
+    LaunchedEffect(refresh) {
         var last: List<DeviceEntry>? = null
         while (true) {
             runCatching { withContext(Dispatchers.IO) { Adb.listDevices() } }
                 .onSuccess { adbError = null; devices = it; if (it != last) Log.d("Perangkat: ${it.ifEmpty { "tidak ada" }}"); last = it }
-                .onFailure { adbError = it.message ?: it.toString() }
+                .onFailure { if (adbError == null) Log.d("adb gagal: $it"); adbError = it }
             delay(2000)
         }
     }
 
+    val scanning = state is ScanState.Scanning
     val scan: (String) -> Unit = { serial ->
-        scanning = true
+        state = ScanState.Scanning(serial, 0, "Menghubungkan ke HP")
         scope.launch {
             Log.d("Mulai scan $serial")
-            runCatching { withContext(Dispatchers.IO) { Adb.scan(serial) } }
-                .onSuccess { result = it; Log.d("Scan selesai") }
-                .onFailure { Log.d("Scan gagal: $it") }
-            scanning = false
+            runCatching {
+                withContext(Dispatchers.IO) { Adb.scan(serial) { step, label -> state = ScanState.Scanning(serial, step, label) } }
+            }.onSuccess { state = ScanState.Done(it); Log.d("Scan selesai") }
+                .onFailure { e ->
+                    Log.d("Scan gagal: $e")
+                    val (title, detail) = Adb.friendlyError(e)
+                    state = ScanState.Failed(serial, title, detail, e.toString())
+                }
         }
     }
 
     Row(Modifier.fillMaxSize().background(C.bg)) {
-        Sidebar(devices, adbError, scanning, logs, scan)
+        Sidebar(devices, adbError != null, scanning, logs, scan)
         Box(Modifier.weight(1f).fillMaxHeight()) {
-            val r = result
-            if (r == null) EmptyState(devices.any { it.ready }) else Report(r)
+            when (val st = state) {
+                is ScanState.Done -> Report(st.result)
+                is ScanState.Scanning -> ScanningState(st)
+                is ScanState.Failed -> ErrorState(
+                    st.title, st.detail, st.technical,
+                    primary = "Coba lagi" to { scan(st.serial) },
+                    secondary = "Kembali" to { state = ScanState.Idle },
+                )
+                ScanState.Idle -> when {
+                    adbError != null -> ErrorState(
+                        Adb.friendlyError(adbError!!).first, Adb.friendlyError(adbError!!).second, adbError.toString(),
+                        primary = "Coba lagi" to { adbError = null; refresh++ },
+                    )
+                    devices.isEmpty() -> EmptyState()
+                    devices.none { it.ready } -> AuthorizeState(devices.first())
+                    else -> ReadyState(devices.filter { it.ready }) { scan(it) }
+                }
+            }
         }
     }
 }
@@ -115,7 +144,7 @@ fun App() {
 // ---------- Sidebar ----------
 
 @Composable
-fun Sidebar(devices: List<DeviceEntry>, adbError: String?, scanning: Boolean, logs: List<String>, onScan: (String) -> Unit) {
+fun Sidebar(devices: List<DeviceEntry>, adbFailed: Boolean, scanning: Boolean, logs: List<String>, onScan: (String) -> Unit) {
     Column(Modifier.width(300.dp).fillMaxHeight().background(C.panel).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(40.dp)) { drawLogo() }
@@ -127,10 +156,12 @@ fun Sidebar(devices: List<DeviceEntry>, adbError: String?, scanning: Boolean, lo
         }
         Spacer(Modifier.height(4.dp))
         Label("PERANGKAT")
-        adbError?.let { Text("adb error: $it", color = C.bad, fontSize = 12.sp) }
-        if (devices.isEmpty() && adbError == null) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                Text("Belum ada HP.\nColok kabel, aktifkan USB debugging, lalu ketuk Izinkan di HP.", color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
+        when {
+            adbFailed -> Text("Tidak bisa membaca daftar HP. Lihat penjelasan di kanan.", color = C.bad, fontSize = 12.sp)
+            devices.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = C.muted)
+                Spacer(Modifier.width(8.dp))
+                Text("Mencari HP yang tercolok...", color = C.muted, fontSize = 12.sp)
             }
         }
         devices.forEach { d ->
@@ -147,14 +178,11 @@ fun Sidebar(devices: List<DeviceEntry>, adbError: String?, scanning: Boolean, lo
                 Button(
                     onClick = { onScan(d.serial) }, enabled = d.ready && !scanning,
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
-                ) {
-                    if (scanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = C.text)
-                    else Text("Scan sekarang")
-                }
+                ) { Text(if (scanning) "Memindai..." else "Scan sekarang") }
             }
         }
         Spacer(Modifier.weight(1f))
-        var showLog by remember { mutableStateOf(true) }
+        var showLog by remember { mutableStateOf(false) }
         Row(Modifier.clickable { showLog = !showLog }, verticalAlignment = Alignment.CenterVertically) {
             Label("LOG DEBUG")
             Spacer(Modifier.width(6.dp))
@@ -170,15 +198,99 @@ fun Sidebar(devices: List<DeviceEntry>, adbError: String?, scanning: Boolean, lo
     }
 }
 
+// ---------- Full-page states ----------
+
 @Composable
-fun EmptyState(ready: Boolean) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(110.dp)) { drawLogo() }
-        Spacer(Modifier.height(20.dp))
-        Text(if (ready) "HP siap dipindai" else "Menunggu HP tercolok", color = C.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Text(if (ready) "Klik Scan sekarang di panel kiri." else "Aktifkan USB debugging di HP. Panduan ada di README.", color = C.muted)
+fun StatePage(content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(40.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 560.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
     }
+}
+
+@Composable
+fun Steps(steps: List<Pair<String, String>>) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.panel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        steps.forEachIndexed { i, (title, body) ->
+            Row {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(C.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Text("${i + 1}", color = C.accent, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(title, color = C.text, fontWeight = FontWeight.SemiBold)
+                    Text(body, color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyState() = StatePage {
+    Canvas(Modifier.size(96.dp)) { drawLogo() }
+    Text("Belum ada HP tercolok", color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Text("Ikuti langkah berikut. HP akan muncul otomatis begitu terhubung.", color = C.muted)
+    Steps(listOf(
+        "Aktifkan mode pengembang" to "Buka Settings > About phone > Software information, ketuk Build number 7 kali.",
+        "Nyalakan USB debugging" to "Buka Settings > Developer options, aktifkan USB debugging.",
+        "Colok kabel data" to "Pakai kabel USB yang bisa transfer data, bukan kabel charge saja.",
+        "Izinkan di HP" to "Ketuk Allow pada pesan \"Allow USB debugging?\" dan centang Always allow.",
+    ))
+}
+
+@Composable
+fun AuthorizeState(d: DeviceEntry) = StatePage {
+    Box(Modifier.size(72.dp).clip(CircleShape).background(C.warn.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { Text("🔐", fontSize = 32.sp) }
+    Text(if (d.state == "unauthorized") "Izinkan komputer ini di HP" else "HP terhubung tapi belum siap", color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Text(d.stateLabel, color = C.warn)
+    Steps(
+        if (d.state == "unauthorized") listOf(
+            "Buka kunci layar HP" to "Pesan izin hanya muncul saat layar tidak terkunci.",
+            "Ketuk Allow" to "Pada pesan \"Allow USB debugging?\", centang Always allow lalu ketuk Allow.",
+            "Pesan tidak muncul?" to "Cabut-colok kabel, atau di Developer options ketuk Revoke USB debugging authorizations lalu colok lagi.",
+        ) else listOf(
+            "Cabut lalu colok lagi kabel" to "Koneksi kadang macet saat HP baru dicolok.",
+            "Ganti port atau kabel" to "Coba port USB lain di laptop atau kabel data lain.",
+        )
+    )
+}
+
+@Composable
+fun ReadyState(ready: List<DeviceEntry>, onScan: (String) -> Unit) = StatePage {
+    Canvas(Modifier.size(96.dp)) { drawLogo() }
+    Text("HP siap dipindai", color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Text("Pemindaian butuh sekitar 10 detik. Jangan cabut kabel selama proses.", color = C.muted)
+    ready.forEach { d ->
+        Button(onClick = { onScan(d.serial) }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)) {
+            Text("Mulai scan ${d.serial}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+fun ScanningState(st: ScanState.Scanning) = StatePage {
+    val progress by animateFloatAsState(st.step.toFloat() / Adb.totalSteps, tween(400))
+    CircularProgressIndicator(Modifier.size(64.dp), strokeWidth = 5.dp, color = C.accent)
+    Text("Memindai HP...", color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Text(st.label, color = C.accent, fontSize = 15.sp)
+    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = C.accent, trackColor = C.panel2)
+    Text("Langkah ${st.step} dari ${Adb.totalSteps} · Jangan cabut kabel", color = C.muted, fontSize = 12.sp)
+}
+
+@Composable
+fun ErrorState(title: String, detail: String, technical: String, primary: Pair<String, () -> Unit>, secondary: Pair<String, () -> Unit>? = null) = StatePage {
+    var showTech by remember { mutableStateOf(false) }
+    Box(Modifier.size(72.dp).clip(CircleShape).background(C.bad.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+        Text("!", color = C.bad, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+    }
+    Text(title, color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Text(detail, color = C.muted, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = primary.second, shape = RoundedCornerShape(12.dp)) { Text(primary.first) }
+        secondary?.let { OutlinedButton(onClick = it.second, shape = RoundedCornerShape(12.dp)) { Text(it.first, color = C.text) } }
+    }
+    Text(if (showTech) "Sembunyikan detail teknis" else "Detail teknis untuk teknisi", color = C.accent, fontSize = 12.sp, modifier = Modifier.clickable { showTech = !showTech })
+    if (showTech) Text(technical, color = C.muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
 }
 
 // ---------- Report ----------
@@ -207,8 +319,9 @@ fun Report(r: ScanResult) {
         }
 
         var tab by remember { mutableStateOf(0) }
-        Tabs(listOf("Ringkasan kondisi", "Detail perangkat"), tab) { tab = it }
-        if (tab == 1) { DetailPage(r); return@Column }
+        Tabs(listOf("Laporan screening", "Ringkasan kondisi", "Detail perangkat"), tab) { tab = it }
+        if (tab == 0) { ScreeningPage(r); return@Column }
+        if (tab == 2) { DetailPage(r); return@Column }
 
         Verdict(components)
         // Lock/finance status matters most to buyers, so it sits right under the verdict.
@@ -246,6 +359,139 @@ fun Report(r: ScanResult) {
             }
         }
         Legend()
+    }
+}
+
+// ---------- Screening report ----------
+
+fun PartStatus.color() = when (this) { PartStatus.ASLI -> C.ok; PartStatus.DIGANTI -> C.warn; PartStatus.CURIGA -> C.bad; PartStatus.BELUM -> C.muted }
+
+sealed interface ExportState {
+    data object Idle : ExportState
+    data object Saving : ExportState
+    data class Saved(val file: java.io.File) : ExportState
+    data class Failed(val reason: String) : ExportState
+}
+
+@Composable
+fun ScreeningPage(r: ScanResult) {
+    val s = remember(r) { ScreeningReport.build(r) }
+    var export by remember(r) { mutableStateOf<ExportState>(ExportState.Idle) }
+    val scope = rememberCoroutineScope()
+    val vColor = s.verdictSeverity.color()
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        // Verdict banner.
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(vColor.copy(alpha = 0.12f)).border(1.dp, vColor.copy(alpha = 0.45f), RoundedCornerShape(18.dp)).padding(22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(vColor), contentAlignment = Alignment.Center) {
+                Text(when (s.verdictSeverity) { Severity.OK -> "✓"; Severity.BAD -> "✕"; else -> "!" }, color = C.bg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text("HASIL SCREENING", color = vColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text(s.verdict, color = C.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(s.verdictDetail, color = C.muted, fontSize = 13.sp)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = {
+                    export = ExportState.Saving
+                    scope.launch {
+                        export = runCatching { withContext(Dispatchers.IO) { ScreeningReport.export(s).also { f -> runCatching { java.awt.Desktop.getDesktop().browse(f.toURI()) } } } }
+                            .fold({ ExportState.Saved(it) }, { ExportState.Failed(it.message ?: it.toString()) })
+                    }
+                }, enabled = export != ExportState.Saving, shape = RoundedCornerShape(10.dp)) {
+                    Text(if (export == ExportState.Saving) "Menyimpan..." else "Simpan laporan")
+                }
+                Text("HTML, bisa dicetak jadi PDF", color = C.muted, fontSize = 11.sp)
+            }
+        }
+        when (val e = export) {
+            is ExportState.Saved -> Notice(C.ok, "Laporan tersimpan dan dibuka di browser. Tekan Cmd+P untuk cetak atau simpan PDF.", e.file.absolutePath)
+            is ExportState.Failed -> Notice(C.bad, "Laporan gagal disimpan. Pastikan folder Documents bisa ditulis, lalu coba lagi.", e.reason)
+            else -> {}
+        }
+
+        // Originality table.
+        Panel {
+            SectionTitle("Status keaslian komponen")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PartStatus.entries.forEach { st ->
+                    val n = s.parts.count { it.status == st }
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(st.color().copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Dot(st.color()); Spacer(Modifier.width(6.dp))
+                        Text("$n ${st.label}", color = if (n > 0) st.color() else C.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+            s.parts.forEach { p ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.panel2).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.glyph, fontSize = 20.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = C.text, fontWeight = FontWeight.SemiBold)
+                        Text(p.reason, color = C.muted, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(p.status.label, color = p.status.color(), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.border(1.5.dp, p.status.color(), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp))
+                        Text(p.confidence.label, color = C.muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+
+        // Usage history.
+        Panel {
+            SectionTitle("Riwayat pemakaian")
+            s.usage.chunked(3).forEach { row ->
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { u ->
+                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(C.panel2).padding(14.dp)) {
+                            Text(u.label, color = C.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(4.dp))
+                            if (u.value != null) Text(u.value, color = C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            else {
+                                Text("Tidak tersedia", color = C.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(u.reason, color = C.muted.copy(alpha = 0.8f), fontSize = 11.sp, lineHeight = 15.sp)
+                            }
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+
+        if (s.recommendations.isNotEmpty()) Panel {
+            SectionTitle("Rekomendasi")
+            s.recommendations.forEach { Row { Text("→", color = C.accent); Spacer(Modifier.width(10.dp)); Text(it, color = C.text, fontSize = 14.sp, lineHeight = 20.sp) } }
+        }
+
+        Panel {
+            SectionTitle("Cek manual oleh teknisi")
+            Text("Bagian ini tidak bisa dibaca lewat kabel. Centang sambil mengecek langsung.", color = C.muted, fontSize = 12.sp)
+            s.manualChecks.forEach { item ->
+                var done by remember(r) { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { done = !done }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(if (done) C.ok else C.panel2).border(1.dp, if (done) C.ok else C.line, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+                        if (done) Text("✓", color = C.bg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(item, color = if (done) C.muted else C.text, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Notice(color: Color, text: String, detail: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.12f)).padding(14.dp)) {
+        Text(text, color = color, fontWeight = FontWeight.Medium)
+        Text(detail, color = C.muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
     }
 }
 
@@ -460,7 +706,6 @@ fun CountPill(n: Int, label: String, color: Color) {
     }
 }
 
-fun Severity.label() = when (this) { Severity.OK -> "Normal"; Severity.WARN -> "Perhatian"; Severity.BAD -> "Bermasalah"; Severity.UNKNOWN -> "Belum dicek" }
 
 @Composable
 fun ComponentCard(c: Component, modifier: Modifier) {

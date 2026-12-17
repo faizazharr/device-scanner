@@ -1,0 +1,163 @@
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Base64
+import java.util.Locale
+
+/** Technician-style originality status of one part. */
+enum class PartStatus(val label: String) { ASLI("Asli"), DIGANTI("Diganti"), CURIGA("Mencurigakan"), BELUM("Belum bisa dicek") }
+
+data class Part(val name: String, val glyph: String, val status: PartStatus, val reason: String, val confidence: Confidence)
+
+/** A usage/age figure; value null means the phone does not expose it, and [reason] says why / how to check by hand. */
+data class Usage(val label: String, val value: String?, val reason: String)
+
+data class Screening(
+    val model: String,
+    val serial: String,
+    val scannedAt: LocalDateTime,
+    val verdict: String,
+    val verdictDetail: String,
+    val verdictSeverity: Severity,
+    val parts: List<Part>,
+    val usage: List<Usage>,
+    val battery: Component,
+    val lock: Component,
+    val recommendations: List<String>,
+    val manualChecks: List<String>,
+)
+
+private val idDate = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("id"))
+
+object ScreeningReport {
+    fun build(r: ScanResult, now: LocalDateTime = LocalDateTime.now()): Screening {
+        val today = now.toLocalDate()
+        val comps = Components.from(r, today).associateBy { it.name }
+        val board = Components.boardDate(r.props)
+        val battDate = Components.parseDate(r.battery["LLB CAL"])
+        val battReplaced = if (board != null && battDate != null) kotlin.math.abs(board.toEpochDay() - battDate.toEpochDay()) > 120 else null
+        val knox = r.props["ro.boot.warranty_bit"]
+
+        fun fromComponent(name: String, glyph: String, c: Component?, okText: String = c?.summary.orEmpty()) = when (c?.severity) {
+            Severity.OK -> Part(name, glyph, PartStatus.ASLI, okText, c.confidence)
+            Severity.WARN, Severity.BAD -> Part(name, glyph, PartStatus.CURIGA, c.summary, c.confidence)
+            else -> Part(name, glyph, PartStatus.BELUM, c?.summary ?: "Data tidak tersedia di HP ini.", Confidence.LEMAH)
+        }
+
+        val parts = listOf(
+            if (board != null) Part("Mesin & papan utama", "🧩", PartStatus.ASLI, "Data pabrik utuh. Mesin dirakit ${board.format(idDate)}.", Confidence.KUAT)
+            else Part("Mesin & papan utama", "🧩", PartStatus.BELUM, "Tanggal pabrik tidak tersedia di HP ini.", Confidence.LEMAH),
+            when (battReplaced) {
+                true -> Part("Baterai", "🔋", PartStatus.DIGANTI, "Baterai dibuat ${battDate!!.format(idDate)}, jauh dari tanggal mesin (${board!!.format(idDate)}). Berarti sudah pernah diganti.", Confidence.KUAT)
+                false -> Part("Baterai", "🔋", PartStatus.ASLI, "Tanggal baterai sama dengan tanggal mesin (${battDate!!.format(idDate)}). Masih bawaan pabrik.", Confidence.KUAT)
+                null -> Part("Baterai", "🔋", PartStatus.BELUM, "Tanggal produksi baterai tidak terbaca. Cek di Settings > Battery > Battery information.", Confidence.LEMAH)
+            },
+            fromComponent("Layar", "📱", comps["Layar"]),
+            fromComponent("Sensor sidik jari", "👆", comps["Sidik jari"]),
+            comps["Kamera"].let { c ->
+                if (c?.severity == Severity.BAD) Part("Kamera", "📷", PartStatus.CURIGA, c.summary, c.confidence)
+                else Part("Kamera", "📷", PartStatus.BELUM, "${c?.details?.get("Jumlah kamera terdeteksi") ?: "-"} kamera berfungsi. Keaslian lensa tidak bisa dicek lewat kabel, coba foto langsung.", Confidence.LEMAH)
+            },
+            fromComponent("Sensor (gerak, kompas, cahaya, jarak)", "🧭", comps["Sensor"]),
+            when (knox) {
+                "0" -> Part("Software / sistem", "⚙️", PartStatus.ASLI, "Software resmi Samsung, belum pernah di-root atau dimodifikasi.", Confidence.PASTI)
+                "1" -> Part("Software / sistem", "⚙️", PartStatus.DIGANTI, "Software pernah dimodifikasi (root atau firmware tidak resmi).", Confidence.PASTI)
+                else -> Part("Software / sistem", "⚙️", PartStatus.BELUM, "Status software tidak terbaca di HP ini.", Confidence.LEMAH)
+            },
+        )
+
+        val lock = comps.getValue("Kunci & finansial")
+        val replaced = parts.filter { it.status == PartStatus.DIGANTI }
+        val suspicious = parts.filter { it.status == PartStatus.CURIGA }
+        val (verdict, detail, sev) = when {
+            lock.severity == Severity.BAD -> Triple("HP terkunci / bermasalah finansial", lock.summary, Severity.BAD)
+            replaced.isNotEmpty() -> Triple("Ada komponen yang diganti", "Diganti: ${replaced.joinToString { it.name.lowercase() }}.", Severity.WARN)
+            suspicious.isNotEmpty() -> Triple("Ada yang mencurigakan", "Perlu dicek teknisi: ${suspicious.joinToString { it.name.lowercase() }}.", Severity.WARN)
+            else -> Triple("Semua komponen yang bisa dicek masih asli", "${parts.count { it.status == PartStatus.ASLI }} dari ${parts.size} bagian terbukti asli, sisanya perlu dicek manual.", Severity.OK)
+        }
+
+        val uptime = r.raw["uptime"]?.trim()?.split(" ")?.firstOrNull()?.toDoubleOrNull()?.toLong()
+        val usage = listOf(
+            Usage("Umur HP sejak dibuat", board?.let { Components.age(it, today) }, "Tanggal pabrik tidak tersedia. Cek tanggal di dus atau nota pembelian."),
+            Usage("Umur baterai", battDate?.let { Components.age(it, today) }, "Tanggal baterai tidak tersedia di HP ini."),
+            Usage("Kesehatan baterai", r.battery["mSavedBatteryAsoc"]?.let { "$it% dari kapasitas asli" }, "HP ini tidak melaporkan kesehatan baterai. Cek lewat aplikasi Samsung Members > Diagnostik."),
+            Usage("Suhu baterai tertinggi", r.battery["mSavedBatteryMaxTemp"]?.toIntOrNull()?.let { "%.1f °C".format(it / 10.0) }, "Riwayat suhu tidak tersedia."),
+            Usage("Menyala sejak restart terakhir", uptime?.let { DeviceInfo.uptime(it) }, "Tidak terbaca."),
+            Usage("Total lama layar menyala", null, "Android tidak menyimpan total pemakaian sejak HP baru. Perkiraan terbaik adalah umur HP dan umur baterai di atas."),
+        )
+
+        val recs = buildList {
+            parts.filter { it.status == PartStatus.DIGANTI }.forEach { add("${it.name}: sudah diganti. Tanyakan ke penjual kapan dan di mana diganti, dan pastikan pakai sparepart asli.") }
+            parts.filter { it.status == PartStatus.CURIGA }.forEach { add("${it.name}: bawa ke service center resmi untuk dicek.") }
+            Components.from(r, today).filter { it.name != "Kunci & finansial" && (it.severity == Severity.WARN || it.severity == Severity.BAD) }
+                .forEach { add("${it.name}: ${it.summary}") }
+            lock.checks.filter { it.severity == Severity.WARN || it.severity == Severity.BAD }.forEach { add("${it.name}: ${it.text}") }
+        }.distinct()
+
+        val manual = listOf(
+            "Tekan *#06# dan cocokkan IMEI dengan dus, lalu cek di imei.kemenperin.go.id.",
+            "Periksa bodi: baut, celah layar, dan tutup belakang terangkat (tanda baterai menggembung).",
+            "Coba speaker, mikrofon (rekam suara), dan getar.",
+            "Coba semua kamera, termasuk zoom dan flash.",
+            "Tekan semua tombol dan colok charger untuk cek port.",
+            "Coba layar sentuh di seluruh area dan cek ada bercak atau garis.",
+        )
+
+        val model = listOfNotNull(r.props["ro.product.manufacturer"]?.replaceFirstChar { it.uppercase() }, r.props["ro.product.model"]).joinToString(" ").ifBlank { "HP tidak dikenal" }
+        return Screening(model, r.props["ro.serialno"] ?: "-", now, verdict, detail, sev, parts, usage, comps.getValue("Baterai"), lock, recs, manual)
+    }
+
+    // ---------- HTML export ----------
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    fun html(s: Screening): String {
+        val logo = Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")?.use { "data:image/png;base64," + Base64.getEncoder().encodeToString(it.readBytes()) }
+        fun statusClass(p: PartStatus) = when (p) { PartStatus.ASLI -> "ok"; PartStatus.DIGANTI -> "warn"; PartStatus.CURIGA -> "bad"; PartStatus.BELUM -> "muted" }
+        fun sevClass(v: Severity) = when (v) { Severity.OK -> "ok"; Severity.WARN -> "warn"; Severity.BAD -> "bad"; Severity.UNKNOWN -> "muted" }
+        return buildString {
+            append("""<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Laporan Screening ${esc(s.model)}</title><style>
+                body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;color:#1b2430;max-width:820px;margin:32px auto;padding:0 24px;line-height:1.45}
+                header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #e3e8ef;padding-bottom:14px}
+                header img{width:52px;height:52px} h1{font-size:22px;margin:0} .sub{color:#6b7685;font-size:13px}
+                .verdict{margin:22px 0;padding:18px 20px;border-radius:14px;border:1px solid}
+                .verdict h2{margin:0 0 4px;font-size:21px} .ok{color:#127a4a} .warn{color:#a36500} .bad{color:#c0392b} .muted{color:#6b7685}
+                .verdict.ok{background:#e9f8f0;border-color:#9fdcbc} .verdict.warn{background:#fff6e5;border-color:#f3cf86} .verdict.bad{background:#fdecea;border-color:#f1a59d}
+                h3{font-size:16px;margin:26px 0 10px} table{width:100%;border-collapse:collapse;font-size:14px}
+                td,th{padding:9px 10px;border-bottom:1px solid #e3e8ef;text-align:left;vertical-align:top} th{color:#6b7685;font-weight:600;font-size:12px}
+                .pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+                .conf{color:#6b7685;font-size:11px} .na{color:#6b7685;font-style:italic}
+                ul{padding-left:20px} li{margin:4px 0} footer{margin-top:30px;color:#6b7685;font-size:11px;border-top:1px solid #e3e8ef;padding-top:10px}
+                @media print{body{margin:0}.noprint{display:none}}
+                </style></head><body>""")
+            append("<header>")
+            logo?.let { append("<img src=\"$it\" alt=\"\">") }
+            append("<div><h1>Laporan Screening HP</h1><div class=\"sub\">${esc(s.model)} · No. seri ${esc(s.serial)} · Dipindai ${s.scannedAt.format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("id")))}</div></div></header>")
+            append("<p class=\"noprint sub\">Untuk menyimpan sebagai PDF: tekan Cmd+P lalu pilih Simpan sebagai PDF.</p>")
+            append("<div class=\"verdict ${sevClass(s.verdictSeverity)}\"><h2 class=\"${sevClass(s.verdictSeverity)}\">${esc(s.verdict)}</h2>${esc(s.verdictDetail)}</div>")
+            append("<h3>Status keaslian komponen</h3><table><tr><th>Komponen</th><th>Status</th><th>Keterangan</th></tr>")
+            s.parts.forEach { p ->
+                append("<tr><td>${p.glyph} ${esc(p.name)}</td><td><span class=\"pill ${statusClass(p.status)}\">${p.status.label}</span><div class=\"conf\">${p.confidence.label}</div></td><td>${esc(p.reason)}</td></tr>")
+            }
+            append("</table><h3>Riwayat pemakaian</h3><table>")
+            s.usage.forEach { u -> append("<tr><td>${esc(u.label)}</td><td>${u.value?.let(::esc) ?: "<span class=\"na\">Tidak tersedia: ${esc(u.reason)}</span>"}</td></tr>") }
+            append("</table><h3>Kunci &amp; finansial</h3><table>")
+            s.lock.checks.forEach { c -> append("<tr><td>${esc(c.name)}</td><td><span class=\"pill ${sevClass(c.severity)}\">${c.severity.label()}</span></td><td>${esc(c.text)}</td></tr>") }
+            append("</table>")
+            if (s.recommendations.isNotEmpty()) { append("<h3>Rekomendasi</h3><ul>"); s.recommendations.forEach { append("<li>${esc(it)}</li>") }; append("</ul>") }
+            append("<h3>Cek manual oleh teknisi</h3><ul style=\"list-style:none;padding-left:4px\">"); s.manualChecks.forEach { append("<li>☐ ${esc(it)}</li>") }; append("</ul>")
+            append("<footer>Dibuat oleh Device Scanner lewat koneksi USB (ADB), tanpa root. Pasti = dari tanda permanen di mesin HP; Indikasi kuat = data sensor/chip; Indikasi lemah = laporan sistem, sebaiknya dicek langsung. Baterai menggembung, kondisi fisik, dan blokir IMEI tidak bisa dideteksi lewat kabel.</footer>")
+            append("</body></html>")
+        }
+    }
+
+    /** Writes the report to ~/Documents/Device Scanner and returns the file. */
+    fun export(s: Screening, dir: File = File(System.getProperty("user.home"), "Documents/Device Scanner")): File {
+        dir.mkdirs()
+        val name = "Laporan-${s.model.replace(Regex("[^A-Za-z0-9-]+"), "-")}-${s.scannedAt.format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))}.html"
+        return File(dir, name).apply { writeText(html(s)) }
+    }
+}
+
+fun Severity.label() = when (this) { Severity.OK -> "Normal"; Severity.WARN -> "Perhatian"; Severity.BAD -> "Bermasalah"; Severity.UNKNOWN -> "Belum dicek" }
