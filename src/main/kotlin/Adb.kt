@@ -36,8 +36,7 @@ object Adb {
     /** Asks the local adb server (started by `adb`/dadb) for every attached device with its state. */
     fun listDevices(): List<DeviceEntry> {
         // listDadbs() starts the server but hides unauthorized/offline devices, so we read host:devices ourselves.
-        // Only used to start the adb server; it can throw on an offline emulator, which must not hide other devices.
-        runCatching { AdbServer.listDadbs() }
+        ensureServer()
         val raw = Socket("localhost", 5037).use { s ->
             s.getOutputStream().apply { write("000chost:devices".toByteArray()); flush() }
             val input = DataInputStream(s.getInputStream())
@@ -47,6 +46,32 @@ object Adb {
             String(ByteArray(len).also { input.readFully(it) })
         }
         return parseDevices(raw)
+    }
+
+    class AdbMissing : Exception("adb not found")
+
+    /**
+     * Apps opened from Finder get a bare PATH and no ANDROID_HOME, so dadb's own lookup misses adb.
+     * We look in the usual install places and start the server ourselves.
+     */
+    private fun findAdb(): java.io.File? {
+        val home = System.getProperty("user.home")
+        return listOfNotNull(
+            System.getenv("ANDROID_HOME")?.let { "$it/platform-tools/adb" },
+            System.getenv("ANDROID_SDK_ROOT")?.let { "$it/platform-tools/adb" },
+            "$home/Library/Android/sdk/platform-tools/adb",
+            "/opt/homebrew/bin/adb",
+            "/usr/local/bin/adb",
+        ).map { java.io.File(it) }.firstOrNull { it.canExecute() }
+    }
+
+    private fun serverRunning() = runCatching { Socket("localhost", 5037).close() }.isSuccess
+
+    fun ensureServer() {
+        if (serverRunning()) return
+        val adb = findAdb() ?: throw AdbMissing()
+        Log.d("Menyalakan adb server: $adb")
+        ProcessBuilder(adb.absolutePath, "start-server").redirectErrorStream(true).start().waitFor()
     }
 
     fun parseDevices(raw: String) = raw.lines()
@@ -140,6 +165,8 @@ object Adb {
     fun friendlyError(e: Throwable): Pair<String, String> {
         val m = (e.message ?: e.toString()).lowercase()
         return when {
+            e is AdbMissing ->
+                "ADB belum terpasang di komputer ini" to "Device Scanner butuh program ADB untuk berbicara dengan HP. Pasang lewat Terminal: brew install android-platform-tools, lalu klik Coba lagi."
             e is java.net.SocketTimeoutException || "timed out" in m || "timeout" in m ->
                 "HP tidak merespons" to "Scan terlalu lama. Buka kunci layar HP, pastikan kabel terpasang kuat, lalu coba lagi."
             "unauthorized" in m ->

@@ -50,3 +50,11 @@ class ScreeningReportTest {
         assertEquals("HP terlepas saat scan", Adb.friendlyError(IllegalStateException("device 'X' not found")).first)
     }
 }
+
+class AdbMissingTest {
+    @Test fun missingAdbHasInstallHint() {
+        val (title, detail) = Adb.friendlyError(Adb.AdbMissing())
+        assertEquals("ADB belum terpasang di komputer ini", title)
+        assertTrue(detail.contains("brew install android-platform-tools"))
+    }
+}
