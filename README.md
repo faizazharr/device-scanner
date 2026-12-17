@@ -24,8 +24,23 @@ Daftar perangkat diperbarui tiap 2 detik. Klik **Scan identitas & baterai**. Log
 
 Tes parser: `./gradlew test`
 
-## Yang dibaca
+## Yang dicek
 
-- `getprop`: merek, model, versi Android, build, patch keamanan, CSC, Knox warranty bit, bootloader.
-- `dumpsys battery`: level, status, health, suhu, tegangan, charge counter, dan `mSavedBatteryAsoc` (kesehatan baterai versi Samsung, di One UI baru).
-- Estimasi kapasitas penuh = charge counter / level. Kasar, bandingkan dengan kapasitas desain model.
+Hasil ditampilkan per komponen dengan warna (hijau normal, kuning perhatian, merah bermasalah, abu-abu belum bisa dicek), satu kalimat bahasa awam, dan detail teknis yang bisa dibuka. Tiap hasil diberi label seberapa yakin: **Pasti**, **Indikasi kuat**, atau **Indikasi lemah**.
+
+| Komponen | Cara cek (ADB, tanpa root) |
+|---|---|
+| Baterai | `dumpsys battery`: ASOC/BSOH Samsung, suhu tertinggi, tanggal produksi baterai (`LLB CAL`) dibanding tanggal produksi mesin (`ril.rfcal_date`). Selisih > 4 bulan = baterai pernah diganti. |
+| Layar | Sidik jari di dalam layar hanya jalan di panel OLED asli; refresh rate maksimal dan kecerahan HDR dari `dumpsys display`. |
+| Sidik jari | `dumpsys fingerprint`: jenis sensor, jumlah terdaftar, error HAL. |
+| Kamera | `dumpsys media.camera`: jumlah kamera terdeteksi. |
+| Sensor | `dumpsys sensorservice`: sensor gerak, giroskop, kompas, cahaya, jarak harus ada. |
+| Penyimpanan & RAM | `dumpsys diskstats`, `/proc/meminfo`. |
+| Jaringan seluler | `gsm.sim.state`, `dumpsys telephony.registry`: SIM, operator, sinyal. |
+| Wi-Fi & Bluetooth | Status nyala (perlu dinyalakan untuk dicek). |
+| Sistem & keamanan | Knox warranty bit, patch keamanan, bootloader, CSC. |
+
+Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, perlu cek fisik.
+
+![Ringkasan](docs/ringkasan.jpg)
+![Komponen](docs/komponen.jpg)

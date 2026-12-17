@@ -16,7 +16,10 @@ data class DeviceEntry(val serial: String, val state: String) {
 
 data class ScanResult(
     val identity: Map<String, String>,
+    val props: Map<String, String>,
     val battery: Map<String, String>,
+    /** Raw shell output per probe key (see Adb.probes). */
+    val raw: Map<String, String>,
     val estimatedCapacityMah: Int?,
 )
 
@@ -62,19 +65,29 @@ object Adb {
         "Bootloader" to "ro.boot.bootloader",
     )
 
+    /** Every read-only command we run; all work over plain ADB shell without root. */
+    val probes = linkedMapOf(
+        "camera" to "dumpsys media.camera",
+        "sensors" to "dumpsys sensorservice",
+        "display" to "dumpsys display",
+        "fingerprint" to "dumpsys fingerprint",
+        "diskstats" to "dumpsys diskstats",
+        "meminfo" to "cat /proc/meminfo",
+        "wifi" to "dumpsys wifi",
+        "bluetooth" to "settings get global bluetooth_on",
+        "telephony" to "dumpsys telephony.registry",
+        "wmsize" to "wm size",
+    )
+
     fun scan(serial: String): ScanResult {
         val dadb = AdbServer.createDadb(deviceQuery = "host:transport:$serial")
         return dadb.use { d ->
-            Log.d("[$serial] getprop")
+            Log.d("[$serial] scan mulai")
             val props = parseGetprop(sh(d, "getprop"))
             val identity = identityProps.mapValues { (_, key) -> props[key].orEmpty().ifBlank { "-" } }
-
-            Log.d("[$serial] dumpsys battery")
-            val battery = parseKeyValues(sh(d, "dumpsys battery")).toMutableMap()
-            val counter = sh(d, "cat /sys/class/power_supply/battery/charge_counter").trim()
-            if (counter.toLongOrNull() != null) battery["charge_counter (sysfs)"] = counter
-
-            ScanResult(identity, battery, estimateCapacityMah(battery))
+            val battery = parseKeyValues(sh(d, "dumpsys battery"))
+            val raw = probes.mapValues { (_, cmd) -> runCatching { sh(d, cmd) }.getOrElse { Log.d("  gagal: $it"); "" } }
+            ScanResult(identity, props, battery, raw, estimateCapacityMah(battery))
         }
     }
 
@@ -105,7 +118,7 @@ object Adb {
      */
     fun estimateCapacityMah(b: Map<String, String>): Int? {
         val level = b["level"]?.toIntOrNull()?.takeIf { it in 5..100 } ?: return null
-        val uah = (b["Charge counter"] ?: b["charge_counter (sysfs)"])?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        val uah = b["Charge counter"]?.toLongOrNull()?.takeIf { it > 0 } ?: return null
         return (uah / 1000 * 100 / level).toInt()
     }
 }

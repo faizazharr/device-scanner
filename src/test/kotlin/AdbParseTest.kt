@@ -30,3 +30,69 @@ class AdbParseTest {
         assertEquals(null, Adb.estimateCapacityMah(mapOf("level" to "0", "Charge counter" to "1")))
     }
 }
+
+class ComponentsTest {
+    private fun scan(
+        props: Map<String, String> = mapOf("ril.rfcal_date" to "2022.01.27", "ro.boot.warranty_bit" to "0", "ro.build.version.security_patch" to "2025-09-01"),
+        battery: Map<String, String> = mapOf("health" to "2", "mSavedBatteryAsoc" to "80", "LLB CAL" to "20220127"),
+        raw: Map<String, String> = emptyMap(),
+    ) = ScanResult(emptyMap(), props, battery, raw, null)
+
+    private val today = java.time.LocalDate.of(2026, 1, 1)
+
+    @Test fun batteryOriginalAndHealthy() {
+        val c = Components.battery(scan())
+        assertEquals(Severity.OK, c.severity)
+        assertEquals(true, c.summary.contains("bawaan pabrik"))
+    }
+
+    @Test fun batteryReplacedWhenDatesDiffer() {
+        val c = Components.battery(scan(battery = mapOf("health" to "2", "mSavedBatteryAsoc" to "95", "LLB CAL" to "20240610")))
+        assertEquals(Severity.WARN, c.severity)
+        assertEquals(true, c.summary.contains("diganti"))
+    }
+
+    @Test fun batteryWornIsBad() {
+        assertEquals(Severity.BAD, Components.battery(scan(battery = mapOf("health" to "2", "mSavedBatteryAsoc" to "65"))).severity)
+    }
+
+    @Test fun knox() {
+        assertEquals(Severity.OK, Components.security(scan(), java.time.LocalDate.of(2026, 1, 1)).severity)
+        val tripped = Components.security(scan(props = mapOf("ro.boot.warranty_bit" to "1")), today)
+        assertEquals(Severity.BAD, tripped.severity)
+        assertEquals(Confidence.PASTI, tripped.confidence)
+    }
+
+    @Test fun screenOriginalWhenUdfpsWorks() {
+        val fp = """{"service":"Fingerprint21","isUdfps":true,"prints":[{"id":0,"count":2}]}
+HAL deaths since last reboot: 0"""
+        val c = Components.screen(scan(raw = mapOf("fingerprint" to fp, "display" to "fps=120.00001, x fps=60.0")))
+        assertEquals(Severity.OK, c.severity)
+        assertEquals("120 Hz", c.details["Refresh rate maksimal"])
+    }
+
+    @Test fun missingProximityIsBad() {
+        val sensors = """
+0x0000000b) lsm6dso Accelerometer Non-wakeup | STMicro         | ver: 15932 | type: android.sensor.accelerometer(1) | perm: n/a
+0x00000015) ak0991x Magnetometer Non-wakeup | akm             | ver: 10077 | type: android.sensor.magnetic_field(2) | perm: n/a
+0x00000029) lsm6dso Gyroscope Non-wakeup | STMicro         | ver: 15932 | type: android.sensor.gyroscope(4) | perm: n/a
+0x00000033) stk_stk31610 Ambient Light Sensor Non-wakeup | sensortek       | ver: 2000 | type: android.sensor.light(5) | perm: n/a
+""".trimIndent()
+        assertEquals(4, Components.parseSensors(sensors).size)
+        val c = Components.sensors(scan(raw = mapOf("sensors" to sensors)))
+        assertEquals(Severity.BAD, c.severity)
+        assertEquals(true, c.summary.contains("Sensor jarak"))
+    }
+
+    @Test fun storageUsage() {
+        val c = Components.storage(scan(raw = mapOf("diskstats" to "Data-Free: 29562068K / 236439532K total = 12% free")))
+        assertEquals(Severity.OK, c.severity)
+        assertEquals("88%", c.details["Terpakai"])
+    }
+
+    @Test fun networkCountsOnlyCurrentStatePerSim() {
+        val tel = "mServiceState={mVoiceRegState=0(IN_SERVICE)\nmSignalStrength=x level=4\nmServiceState={mVoiceRegState=1(OUT_OF_SERVICE)\nmSignalStrength=x level=0\nmServiceState={mVoiceRegState=0(IN_SERVICE)"
+        val c = Components.network(scan(props = mapOf("gsm.sim.state" to "LOADED,LOADED", "gsm.operator.alpha" to "A,B"), raw = mapOf("telephony" to tel)))
+        assertEquals("1 dari 2 SIM", c.details["Terhubung jaringan"])
+    }
+}

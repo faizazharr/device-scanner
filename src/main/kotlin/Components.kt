@@ -1,0 +1,267 @@
+import java.time.LocalDate
+import java.time.Period
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Declared order = how bad; UNKNOWN sits between OK and WARN so "not checked" never hides a real problem. */
+enum class Severity { OK, UNKNOWN, WARN, BAD }
+
+/** How sure the reading is: a hard fuse/flag, a strong hint, or a self-reported value that is easy to fake. */
+enum class Confidence(val label: String) { PASTI("Pasti"), KUAT("Indikasi kuat"), LEMAH("Indikasi lemah") }
+
+/** One part of the phone, explained for a non-technical user, with technical details behind it. */
+data class Component(
+    val name: String,
+    val glyph: String,
+    val severity: Severity,
+    val summary: String,
+    val confidence: Confidence,
+    val details: Map<String, String>,
+)
+
+// android.os.BatteryManager constants, as printed by dumpsys battery.
+val statusLabel = mapOf("1" to "Tidak diketahui", "2" to "Mengisi daya", "3" to "Tidak mengisi", "4" to "Tidak mengisi", "5" to "Penuh")
+val healthLabel = mapOf("1" to "Tidak diketahui", "2" to "Baik", "3" to "Terlalu panas", "4" to "Mati", "5" to "Tegangan berlebih", "6" to "Gagal", "7" to "Terlalu dingin")
+
+private val monthYear = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLanguageTag("id"))
+
+object Components {
+    fun from(r: ScanResult, today: LocalDate = LocalDate.now()) = listOf(
+        battery(r), screen(r), fingerprint(r), camera(r), sensors(r), storage(r), network(r), wireless(r), security(r, today),
+    )
+
+    /** Mainboard factory date: Samsung writes the RF calibration date at the factory. */
+    fun boardDate(props: Map<String, String>) = parseDate(props["ril.rfcal_date"])
+
+    fun parseDate(s: String?): LocalDate? {
+        val digits = s?.filter { it.isDigit() } ?: return null
+        if (digits.length != 8) return null
+        return runCatching { LocalDate.of(digits.take(4).toInt(), digits.substring(4, 6).toInt(), digits.takeLast(2).toInt()) }.getOrNull()
+    }
+
+    fun age(from: LocalDate, today: LocalDate): String {
+        val p = Period.between(from, today)
+        return if (p.years > 0) "${p.years} tahun ${p.months} bulan" else "${p.months} bulan"
+    }
+
+    // ---------- Battery ----------
+
+    fun battery(r: ScanResult): Component {
+        val b = r.battery
+        val asoc = b["mSavedBatteryAsoc"]?.toIntOrNull()
+        val health = b["health"]
+        val maxTemp = b["mSavedBatteryMaxTemp"]?.toIntOrNull()
+        val battDate = parseDate(b["LLB CAL"])
+        val board = boardDate(r.props)
+        val replaced = if (battDate != null && board != null) kotlin.math.abs(battDate.toEpochDay() - board.toEpochDay()) > 120 else null
+
+        val problems = buildList {
+            if (health != null && health != "2") add(Severity.BAD to "Sistem melaporkan baterai bermasalah (${healthLabel[health] ?: health}). Sebaiknya ganti baterai.")
+            if (asoc != null && asoc < 70) add(Severity.BAD to "Baterai sudah aus berat, tersisa $asoc% dari kapasitas aslinya. Cepat habis, sebaiknya diganti.")
+            else if (asoc != null && asoc < 80) add(Severity.WARN to "Baterai mulai aus, tersisa $asoc% dari kapasitas aslinya. Masih bisa dipakai, tapi lebih cepat habis.")
+            if (replaced == true) add(Severity.WARN to "Baterai sudah pernah diganti (bukan bawaan pabrik). Pastikan penggantinya baterai asli Samsung.")
+            if (maxTemp != null && maxTemp >= 600) add(Severity.WARN to "Baterai pernah sangat panas (${maxTemp / 10} °C). Panas berlebih mempercepat kerusakan.")
+        }
+        val worst = problems.maxByOrNull { it.first.ordinal }
+        val summary = worst?.second ?: buildString {
+            append(if (replaced == false) "Baterai masih bawaan pabrik" else "Baterai")
+            append(if (asoc != null) " dan sehat, tersisa $asoc% dari kapasitas aslinya." else " dalam kondisi baik.")
+        }
+        val confidence = when {
+            worst != null && worst.first == Severity.BAD -> Confidence.KUAT
+            replaced != null || asoc != null -> Confidence.KUAT
+            else -> Confidence.LEMAH
+        }
+        return Component(
+            "Baterai", "🔋", worst?.first ?: Severity.OK, summary, confidence,
+            linkedMapOf(
+                "Level sekarang" to (b["level"]?.let { "$it%" } ?: "-"),
+                "Status" to (b["status"]?.let { statusLabel[it] ?: it } ?: "-"),
+                "Kondisi (sistem)" to (health?.let { healthLabel[it] ?: it } ?: "-"),
+                "Kapasitas tersisa (ASOC)" to (asoc?.let { "$it%" } ?: "tidak tersedia"),
+                "Kesehatan BSOH" to (b["mSavedBatteryBsoh"]?.let { "$it%" } ?: "-"),
+                "Estimasi kapasitas penuh" to (r.estimatedCapacityMah?.let { "± $it mAh" } ?: "-"),
+                "Suhu sekarang" to (b["temperature"]?.toIntOrNull()?.let { "%.1f °C".format(it / 10.0) } ?: "-"),
+                "Suhu tertinggi tercatat" to (maxTemp?.let { "%.1f °C".format(it / 10.0) } ?: "-"),
+                "Tegangan" to (b["voltage"]?.let { "$it mV" } ?: "-"),
+                "Tanggal produksi baterai" to (battDate?.format(monthYear) ?: "-"),
+                "Tanggal produksi mesin HP" to (board?.format(monthYear) ?: "-"),
+                "Catatan" to "Baterai menggembung atau bocor cairan tidak bisa dideteksi lewat kabel. Cek fisik: bodi belakang terangkat, layar terdorong, atau bau kimia.",
+            ),
+        )
+    }
+
+    // ---------- Screen ----------
+
+    data class Fingerprint(val present: Boolean, val underDisplay: Boolean, val enrolled: Int, val halDeaths: Int, val sensorId: String?)
+
+    fun parseFingerprint(out: String) = Fingerprint(
+        present = out.contains("sensorId") || out.contains("\"service\""),
+        underDisplay = out.contains("\"isUdfps\":true"),
+        enrolled = Regex("\"count\":(\\d+)").find(out)?.groupValues?.get(1)?.toInt() ?: 0,
+        halDeaths = Regex("HAL deaths since last reboot: (\\d+)").find(out)?.groupValues?.get(1)?.toInt() ?: 0,
+        sensorId = Regex("Product ID : (\\w+)").find(out)?.groupValues?.get(1),
+    )
+
+    fun maxRefreshRate(display: String) = Regex("fps=([\\d.]+)").findAll(display).mapNotNull { it.groupValues[1].toDoubleOrNull() }.maxOrNull()?.let { Math.round(it).toInt() }
+
+    fun screen(r: ScanResult): Component {
+        val fp = parseFingerprint(r.raw["fingerprint"].orEmpty())
+        val display = r.raw["display"].orEmpty()
+        val hz = maxRefreshRate(display)
+        val size = Regex("Physical size: (\\S+)").find(r.raw["wmsize"].orEmpty())?.groupValues?.get(1)
+        val nits = Regex("mMaxLuminance=([\\d.]+)").find(display)?.groupValues?.get(1)?.toDoubleOrNull()?.toInt()
+        val details = linkedMapOf(
+            "Resolusi" to (size ?: "-"),
+            "Refresh rate maksimal" to (hz?.let { "$it Hz" } ?: "-"),
+            "Kecerahan maksimal (HDR)" to (nits?.let { "$it nits" } ?: "-"),
+            "Sidik jari di dalam layar" to if (fp.underDisplay) "Ya" else "Tidak",
+        )
+        // Samsung's under-display fingerprint only works through the original OLED panel; aftermarket screens break it.
+        val (sev, conf, text) = when {
+            fp.underDisplay && fp.enrolled > 0 && fp.halDeaths == 0 ->
+                Triple(Severity.OK, Confidence.KUAT, "Layar kemungkinan besar asli: sidik jari di dalam layar berfungsi normal${hz?.let { " dan mendukung $it Hz" } ?: ""}.")
+            fp.underDisplay && fp.halDeaths > 0 ->
+                Triple(Severity.WARN, Confidence.KUAT, "Sensor sidik jari di layar sering error. Bisa tanda layar pernah diganti dengan yang tidak asli.")
+            fp.underDisplay ->
+                Triple(Severity.UNKNOWN, Confidence.LEMAH, "Belum bisa dipastikan. Daftarkan satu sidik jari di HP, lalu scan ulang untuk memastikan layar asli.")
+            else ->
+                Triple(Severity.UNKNOWN, Confidence.LEMAH, "Layar menyala dan terbaca sistem${hz?.let { " ($it Hz)" } ?: ""}. Keaslian belum bisa dipastikan otomatis untuk model ini.")
+        }
+        return Component("Layar", "📱", sev, text, conf, details)
+    }
+
+    fun fingerprint(r: ScanResult): Component {
+        val fp = parseFingerprint(r.raw["fingerprint"].orEmpty())
+        val details = linkedMapOf(
+            "Jenis" to when { fp.underDisplay -> "Di dalam layar"; fp.present -> "Tombol/samping"; else -> "-" },
+            "Sidik jari terdaftar" to fp.enrolled.toString(),
+            "Error sensor sejak nyala" to fp.halDeaths.toString(),
+            "ID sensor" to (fp.sensorId ?: "-"),
+        )
+        return when {
+            !fp.present -> Component("Sidik jari", "👆", Severity.UNKNOWN, "Sensor sidik jari tidak terdeteksi. Jika model ini seharusnya punya, sensor mungkin rusak.", Confidence.LEMAH, details)
+            fp.halDeaths > 0 -> Component("Sidik jari", "👆", Severity.WARN, "Sensor sidik jari terdeteksi tapi pernah error. Coba buka kunci beberapa kali.", Confidence.KUAT, details)
+            fp.enrolled > 0 -> Component("Sidik jari", "👆", Severity.OK, "Sensor sidik jari berfungsi dan sudah dipakai untuk membuka kunci.", Confidence.KUAT, details)
+            else -> Component("Sidik jari", "👆", Severity.UNKNOWN, "Sensor terdeteksi, tapi belum ada sidik jari terdaftar untuk menguji.", Confidence.LEMAH, details)
+        }
+    }
+
+    // ---------- Camera ----------
+
+    fun camera(r: ScanResult): Component {
+        val out = r.raw["camera"].orEmpty()
+        val n = Regex("Number of camera devices: (\\d+)").find(out)?.groupValues?.get(1)?.toInt()
+        val details = linkedMapOf("Jumlah kamera terdeteksi" to (n?.toString() ?: "-"), "Catatan" to "Kualitas foto, fokus, dan debu di lensa tetap perlu dicoba langsung.")
+        return when {
+            n == null -> Component("Kamera", "📷", Severity.UNKNOWN, "Data kamera tidak bisa dibaca.", Confidence.LEMAH, details)
+            n == 0 -> Component("Kamera", "📷", Severity.BAD, "Tidak ada kamera yang terdeteksi. Kamera kemungkinan rusak atau kabelnya lepas.", Confidence.KUAT, details)
+            else -> Component("Kamera", "📷", Severity.OK, "$n kamera terdeteksi dan dikenali sistem.", Confidence.LEMAH, details)
+        }
+    }
+
+    // ---------- Sensors ----------
+
+    data class Sensor(val name: String, val vendor: String, val type: String)
+
+    fun parseSensors(out: String) = Regex("""^0x[0-9a-f]+\) (.+?)\s*\| (.+?)\s*\| ver: .*?type: ([\w.]+)\(""", RegexOption.MULTILINE)
+        .findAll(out).map { Sensor(it.groupValues[1].trim(), it.groupValues[2].trim(), it.groupValues[3]) }.toList()
+
+    private val requiredSensors = linkedMapOf(
+        "android.sensor.accelerometer" to "Sensor gerak (putar layar)",
+        "android.sensor.gyroscope" to "Giroskop",
+        "android.sensor.magnetic_field" to "Kompas",
+        "android.sensor.light" to "Sensor cahaya (kecerahan otomatis)",
+        "android.sensor.proximity" to "Sensor jarak (layar mati saat telepon)",
+    )
+
+    fun sensors(r: ScanResult): Component {
+        val list = parseSensors(r.raw["sensors"].orEmpty())
+        if (list.isEmpty()) return Component("Sensor", "🧭", Severity.UNKNOWN, "Data sensor tidak bisa dibaca.", Confidence.LEMAH, emptyMap())
+        val details = requiredSensors.entries.associate { (type, label) ->
+            label to (list.firstOrNull { it.type == type }?.let { "Ada · ${it.vendor}" } ?: "TIDAK ADA")
+        } + ("Total sensor" to list.size.toString())
+        val missing = requiredSensors.filterKeys { t -> list.none { it.type == t } }.values
+        return if (missing.isEmpty()) Component("Sensor", "🧭", Severity.OK, "Semua sensor penting terdeteksi (${list.size} sensor).", Confidence.KUAT, details)
+        else Component("Sensor", "🧭", Severity.BAD, "Tidak terdeteksi: ${missing.joinToString()}. Kemungkinan rusak atau komponen diganti.", Confidence.KUAT, details)
+    }
+
+    // ---------- Storage ----------
+
+    fun storage(r: ScanResult): Component {
+        val m = Regex("Data-Free: (\\d+)K / (\\d+)K total").find(r.raw["diskstats"].orEmpty())
+        val ramKb = Regex("MemTotal:\\s+(\\d+) kB").find(r.raw["meminfo"].orEmpty())?.groupValues?.get(1)?.toLong()
+        // MemTotal excludes kernel-reserved memory, so round up to the advertised size.
+        val ramGb = ramKb?.let { Math.ceil(it / 1024.0 / 1024.0).toInt() }
+        val speed = Regex("Recent Disk Write Speed \\(kB/s\\) = (\\d+)").find(r.raw["diskstats"].orEmpty())?.groupValues?.get(1)
+        if (m == null) return Component("Penyimpanan", "💾", Severity.UNKNOWN, "Data penyimpanan tidak bisa dibaca.", Confidence.LEMAH, mapOf("RAM" to (ramGb?.let { "$it GB" } ?: "-")))
+        val free = m.groupValues[1].toLong() / 1024 / 1024
+        val total = m.groupValues[2].toLong() / 1024 / 1024
+        val used = if (total > 0) (100 - free * 100 / total).toInt() else 0
+        val details = linkedMapOf(
+            "Total" to "$total GB", "Sisa" to "$free GB", "Terpakai" to "$used%",
+            "RAM" to (ramGb?.let { "$it GB" } ?: "-"),
+            "Kecepatan tulis terakhir" to (speed?.let { "${it.toLong() / 1024} MB/s" } ?: "-"),
+        )
+        val sev = when { used >= 95 -> Severity.BAD; used >= 90 -> Severity.WARN; else -> Severity.OK }
+        val text = when (sev) {
+            Severity.BAD -> "Memori hampir penuh ($used%). HP bisa lambat dan gagal update."
+            Severity.WARN -> "Memori terpakai $used%, sisa $free GB. Sebaiknya kosongkan sedikit."
+            else -> "Memori terpakai $used% dari $total GB, sisa $free GB${ramGb?.let { ". RAM $it GB" } ?: ""}."
+        }
+        return Component("Penyimpanan", "💾", sev, text, Confidence.PASTI, details)
+    }
+
+    // ---------- Network ----------
+
+    fun network(r: ScanResult): Component {
+        val sims = r.props["gsm.sim.state"].orEmpty().split(",").filter { it.isNotBlank() }
+        val loaded = sims.count { it == "LOADED" || it == "READY" }
+        val tel = r.raw["telephony"].orEmpty()
+        // The dump also holds history; the first entry per SIM slot is the current state.
+        val inService = Regex("mServiceState=\\{mVoiceRegState=(\\d)").findAll(tel).take(sims.size).count { it.groupValues[1] == "0" }
+        val levels = Regex("mSignalStrength=.*?level=(\\d)").findAll(tel).take(sims.size).map { it.groupValues[1].toInt() }.toList()
+        val operators = r.props["gsm.operator.alpha"].orEmpty().split(",").filter { it.isNotBlank() }
+        val details = linkedMapOf(
+            "Slot SIM" to (sims.joinToString().ifBlank { "-" }),
+            "Operator" to (operators.joinToString().ifBlank { "-" }),
+            "Kekuatan sinyal (0-4)" to (levels.joinToString().ifBlank { "-" }),
+            "Terhubung jaringan" to "$inService dari $loaded SIM",
+        )
+        return when {
+            loaded == 0 -> Component("Jaringan seluler", "📶", Severity.UNKNOWN, "Tidak ada SIM terbaca. Masukkan SIM untuk mengecek sinyal.", Confidence.LEMAH, details)
+            inService == 0 -> Component("Jaringan seluler", "📶", Severity.WARN, "SIM terbaca tapi tidak dapat sinyal. Bisa masalah antena atau area tanpa sinyal.", Confidence.LEMAH, details)
+            else -> Component("Jaringan seluler", "📶", Severity.OK, "$loaded SIM terbaca dan dapat sinyal (${operators.joinToString()}).", Confidence.KUAT, details)
+        }
+    }
+
+    fun wireless(r: ScanResult): Component {
+        val wifi = r.raw["wifi"].orEmpty().contains("Wi-Fi is enabled")
+        val bt = r.raw["bluetooth"].orEmpty().trim() == "1"
+        val details = linkedMapOf("Wi-Fi" to if (wifi) "Menyala" else "Mati", "Bluetooth" to if (bt) "Menyala" else "Mati")
+        return when {
+            wifi && bt -> Component("Wi-Fi & Bluetooth", "🛜", Severity.OK, "Wi-Fi dan Bluetooth menyala normal.", Confidence.LEMAH, details)
+            else -> Component("Wi-Fi & Bluetooth", "🛜", Severity.UNKNOWN, "${listOfNotNull("Wi-Fi".takeIf { !wifi }, "Bluetooth".takeIf { !bt }).joinToString(" dan ")} mati. Nyalakan lalu scan ulang untuk mengecek.", Confidence.LEMAH, details)
+        }
+    }
+
+    // ---------- Security ----------
+
+    fun security(r: ScanResult, today: LocalDate): Component {
+        val knox = r.props["ro.boot.warranty_bit"]
+        val patch = runCatching { LocalDate.parse(r.props["ro.build.version.security_patch"]) }.getOrNull()
+        val oldPatch = patch != null && patch.plusYears(1).isBefore(today)
+        val details = linkedMapOf(
+            "Knox warranty bit" to (knox ?: "-"),
+            "Patch keamanan" to (patch?.toString() ?: "-"),
+            "Bootloader" to (r.props["ro.boot.bootloader"] ?: "-"),
+            "Region (CSC)" to (r.props["ro.csc.sales_code"] ?: "-"),
+        )
+        return when {
+            knox == "1" -> Component("Sistem & keamanan", "🛡", Severity.BAD, "HP pernah dibongkar sistemnya (root/flash tidak resmi). Garansi Samsung hangus dan aplikasi bank bisa menolak.", Confidence.PASTI, details)
+            oldPatch -> Component("Sistem & keamanan", "🛡", Severity.WARN, "Sistem asli, tapi update keamanan sudah lebih dari 1 tahun.", Confidence.PASTI, details)
+            knox == "0" -> Component("Sistem & keamanan", "🛡", Severity.OK, "Sistem asli Samsung, tidak pernah di-root atau diutak-atik.", Confidence.PASTI, details)
+            else -> Component("Sistem & keamanan", "🛡", Severity.UNKNOWN, "Status keamanan tidak bisa dibaca untuk model ini.", Confidence.LEMAH, details)
+        }
+    }
+}
