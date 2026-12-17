@@ -21,7 +21,7 @@ data class Component(
     val checks: List<Check> = emptyList(),
 )
 
-data class Check(val name: String, val severity: Severity, val text: String, val confidence: Confidence)
+data class Check(val name: String, val severity: Severity, val text: String, val confidence: Confidence, val action: String = "")
 
 // android.os.BatteryManager constants, as printed by dumpsys battery.
 val statusLabel = mapOf("1" to "Tidak diketahui", "2" to "Mengisi daya", "3" to "Tidak mengisi", "4" to "Tidak mengisi", "5" to "Penuh")
@@ -31,7 +31,7 @@ private val monthYear = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLangu
 
 object Components {
     fun from(r: ScanResult, today: LocalDate = LocalDate.now()) = listOf(
-        locks(r), battery(r), screen(r), fingerprint(r), camera(r), features(r), sensors(r), storage(r), network(r), wireless(r), security(r, today),
+        locks(r), Security.component(r), battery(r), screen(r), fingerprint(r), camera(r), features(r), sensors(r), storage(r), network(r), wireless(r), security(r, today),
     )
 
     /** Mainboard factory date: Samsung writes the RF calibration date at the factory. */

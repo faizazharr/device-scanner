@@ -465,6 +465,9 @@ fun ScreeningPage(r: ScanResult) {
             }
         }
 
+        ComponentCard(s.security, Modifier.fillMaxWidth())
+        ComponentCard(s.lock, Modifier.fillMaxWidth())
+
         if (s.recommendations.isNotEmpty()) Panel {
             SectionTitle("Rekomendasi")
             s.recommendations.forEach { Row { Text("→", color = C.accent); Spacer(Modifier.width(10.dp)); Text(it, color = C.text, fontSize = 14.sp, lineHeight = 20.sp) } }
@@ -774,6 +777,7 @@ fun ComponentCard(c: Component, modifier: Modifier) {
                     Column(Modifier.weight(1f)) {
                         Text(ch.name, color = C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(ch.text, color = C.muted, fontSize = 12.sp, lineHeight = 16.sp)
+                        if (ch.action.isNotEmpty() && ch.severity != Severity.OK) Text("Tindakan: ${ch.action}", color = C.accent, fontSize = 12.sp, lineHeight = 16.sp)
                     }
                     Spacer(Modifier.width(10.dp))
                     ConfidenceChip(ch.confidence)

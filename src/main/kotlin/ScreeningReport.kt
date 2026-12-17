@@ -24,6 +24,7 @@ data class Screening(
     val usage: List<Usage>,
     val battery: Component,
     val lock: Component,
+    val security: Component,
     val recommendations: List<String>,
     val manualChecks: List<String>,
 )
@@ -69,9 +70,11 @@ object ScreeningReport {
         )
 
         val lock = comps.getValue("Kunci & finansial")
+        val security = comps.getValue("Keamanan & pembajakan")
         val replaced = parts.filter { it.status == PartStatus.DIGANTI }
         val suspicious = parts.filter { it.status == PartStatus.CURIGA }
         val (verdict, detail, sev) = when {
+            security.severity == Severity.BAD -> Triple("Ditemukan risiko keamanan serius", security.summary, Severity.BAD)
             lock.severity == Severity.BAD -> Triple("HP terkunci / bermasalah finansial", lock.summary, Severity.BAD)
             replaced.isNotEmpty() -> Triple("Ada komponen yang diganti", "Diganti: ${replaced.joinToString { it.name.lowercase() }}.", Severity.WARN)
             suspicious.isNotEmpty() -> Triple("Ada yang mencurigakan", "Perlu dicek teknisi: ${suspicious.joinToString { it.name.lowercase() }}.", Severity.WARN)
@@ -91,9 +94,10 @@ object ScreeningReport {
         val recs = buildList {
             parts.filter { it.status == PartStatus.DIGANTI }.forEach { add("${it.name}: sudah diganti. Tanyakan ke penjual kapan dan di mana diganti, dan pastikan pakai sparepart asli.") }
             parts.filter { it.status == PartStatus.CURIGA }.forEach { add("${it.name}: bawa ke service center resmi untuk dicek.") }
-            Components.from(r, today).filter { it.name != "Kunci & finansial" && (it.severity == Severity.WARN || it.severity == Severity.BAD) }
+            Components.from(r, today).filter { it.checks.isEmpty() && (it.severity == Severity.WARN || it.severity == Severity.BAD) }
                 .forEach { add("${it.name}: ${it.summary}") }
-            lock.checks.filter { it.severity == Severity.WARN || it.severity == Severity.BAD }.forEach { add("${it.name}: ${it.text}") }
+            (lock.checks + security.checks).filter { it.severity == Severity.WARN || it.severity == Severity.BAD }
+                .forEach { add("${it.name}: ${it.action.ifEmpty { it.text }}") }
         }.distinct()
 
         val manual = listOf(
@@ -106,7 +110,7 @@ object ScreeningReport {
         )
 
         val model = listOfNotNull(r.props["ro.product.manufacturer"]?.replaceFirstChar { it.uppercase() }, r.props["ro.product.model"]).joinToString(" ").ifBlank { "HP tidak dikenal" }
-        return Screening(model, r.props["ro.serialno"] ?: "-", now, verdict, detail, sev, parts, usage, comps.getValue("Baterai"), lock, recs, manual)
+        return Screening(model, r.props["ro.serialno"] ?: "-", now, verdict, detail, sev, parts, usage, comps.getValue("Baterai"), lock, security, recs, manual)
     }
 
     // ---------- HTML export ----------
@@ -143,12 +147,14 @@ object ScreeningReport {
             }
             append("</table><h3>Riwayat pemakaian</h3><table>")
             s.usage.forEach { u -> append("<tr><td>${esc(u.label)}</td><td>${u.value?.let(::esc) ?: "<span class=\"na\">Tidak tersedia: ${esc(u.reason)}</span>"}</td></tr>") }
+            append("</table><h3>Keamanan &amp; pembajakan</h3><p class=\"sub\">${esc(s.security.summary)} Bukan antivirus penuh: tanpa root isi file aplikasi tidak bisa dipindai.</p><table>")
+            s.security.checks.forEach { c -> append("<tr><td>${esc(c.name)}</td><td><span class=\"pill ${sevClass(c.severity)}\">${c.severity.label()}</span></td><td>${esc(c.text)}${if (c.action.isNotEmpty() && c.severity != Severity.OK) "<br><b>Tindakan:</b> ${esc(c.action)}" else ""}</td></tr>") }
             append("</table><h3>Kunci &amp; finansial</h3><table>")
             s.lock.checks.forEach { c -> append("<tr><td>${esc(c.name)}</td><td><span class=\"pill ${sevClass(c.severity)}\">${c.severity.label()}</span></td><td>${esc(c.text)}</td></tr>") }
             append("</table>")
             if (s.recommendations.isNotEmpty()) { append("<h3>Rekomendasi</h3><ul>"); s.recommendations.forEach { append("<li>${esc(it)}</li>") }; append("</ul>") }
             append("<h3>Cek manual oleh teknisi</h3><ul style=\"list-style:none;padding-left:4px\">"); s.manualChecks.forEach { append("<li>☐ ${esc(it)}</li>") }; append("</ul>")
-            append("<footer>Dibuat oleh Device Scanner lewat koneksi USB (ADB), tanpa root. Pasti = dari tanda permanen di mesin HP; Indikasi kuat = data sensor/chip; Indikasi lemah = laporan sistem, sebaiknya dicek langsung. Baterai menggembung, kondisi fisik, dan blokir IMEI tidak bisa dideteksi lewat kabel.</footer>")
+            append("<footer>Dibuat oleh Device Scanner lewat koneksi USB (ADB), tanpa root. Pasti = dari tanda permanen di mesin HP; Indikasi kuat = data sensor/chip; Indikasi lemah = laporan sistem, sebaiknya dicek langsung. Baterai menggembung, kondisi fisik, dan blokir IMEI tidak bisa dideteksi lewat kabel. Daftar aplikasi penyadap: AssoEchap stalkerware-indicators (CC-BY 4.0).</footer>")
             append("</body></html>")
         }
     }

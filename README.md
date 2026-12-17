@@ -64,6 +64,10 @@ Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, per
 ![Laporan screening](docs/laporan-screening.jpg)
 ![Laporan untuk pelanggan](docs/laporan-export.png)
 
+## Keamanan & pembajakan
+
+Indikator virus, penyadap (stalkerware), dan aplikasi pembajak, tanpa root dan tanpa mengubah apa pun di HP: cocokkan paket dengan daftar publik [AssoEchap stalkerware-indicators](https://github.com/AssoEchap/stalkerware-indicators) (CC-BY 4.0, dibundel di `src/main/resources/stalkerware.tsv`), izin aksesibilitas dan pembaca notifikasi pihak ketiga, aplikasi dari luar toko resmi yang tidak punya ikon (tersembunyi), izin memasang aplikasi lain, proxy/VPN aktif, root (Magisk, `su`, verified boot oranye), wireless debugging, dan Play Protect. Tiap temuan diberi tingkat risiko, label keyakinan, dan langkah tindakan. Ini bukan antivirus penuh: tanpa root isi file aplikasi tidak bisa dipindai.
+
 ## Spesifikasi resmi per model
 
 `src/main/kotlin/ModelSpecs.kt` berisi spesifikasi resmi (S Pen, NFC, UWB, barometer, sidik jari, OIS, baterai, kamera) untuk Galaxy A52s 5G, S22/S23/S24/S25 Ultra, S24 dan S24+. Tambah model cukup satu baris. Fitur dinilai sebagai **Ada**, **Tidak tersedia di model ini** (netral, memang tidak disediakan), **Seharusnya ada, tidak terdeteksi** (kuning, bisa rusak/diganti), atau **Tidak terdeteksi** bila model belum ada di basis data atau datanya tidak terbaca (tidak menebak).

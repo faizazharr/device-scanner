@@ -119,6 +119,19 @@ object Adb {
         // Only account types are used; names (emails) are never shown or logged.
         "accounts" to "dumpsys account | grep -E 'Account \\{'",
         "packages" to "pm list packages",
+        // Security & hijack indicators (all read-only).
+        "a11y" to "settings get secure enabled_accessibility_services",
+        "notif_listeners" to "settings get secure enabled_notification_listeners",
+        "proxy" to "settings get global http_proxy",
+        "devopts" to "settings get global development_settings_enabled",
+        "adb_wifi" to "settings get global adb_wifi_enabled",
+        "play_protect" to "settings get global package_verifier_user_consent",
+        "installers" to "pm list packages -3 -i",
+        "launcher" to "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER",
+        "overlay" to "cmd appops query-op SYSTEM_ALERT_WINDOW allow",
+        "unknown_sources" to "cmd appops query-op REQUEST_INSTALL_PACKAGES allow",
+        "vpn" to "dumpsys connectivity | grep -m3 -E 'NetworkAgentInfo.*Transports: VPN'",
+        "su" to "which su",
     )
 
     /** Plain-language name of each probe, shown while scanning. */
@@ -127,7 +140,10 @@ object Adb {
         "fingerprint" to "Memeriksa sidik jari", "diskstats" to "Memeriksa penyimpanan", "meminfo" to "Memeriksa RAM",
         "wifi" to "Memeriksa Wi-Fi", "bluetooth" to "Memeriksa Bluetooth", "telephony" to "Memeriksa sinyal & SIM",
         "device_policy" to "Memeriksa kunci & pengelola", "accounts" to "Memeriksa akun pemilik", "packages" to "Memeriksa aplikasi",
-        "features" to "Memeriksa fitur hardware", "batterystats" to "Memeriksa kapasitas baterai",
+        "features" to "Memeriksa fitur hardware",
+        "a11y" to "Memeriksa izin aksesibilitas", "notif_listeners" to "Memeriksa pembaca notifikasi", "proxy" to "Memeriksa proxy",
+        "installers" to "Memeriksa asal aplikasi", "launcher" to "Mencari aplikasi tersembunyi", "overlay" to "Memeriksa izin tampil di atas aplikasi",
+        "unknown_sources" to "Memeriksa izin pasang aplikasi", "vpn" to "Memeriksa VPN", "su" to "Memeriksa akses root", "batterystats" to "Memeriksa kapasitas baterai",
     )
 
     /** Total progress steps: getprop + battery + every probe. */
