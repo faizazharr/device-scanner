@@ -1,85 +1,173 @@
-# Device Scanner
+<p align="center">
+  <img src="docs/logo.png" width="96" alt="Device Scanner Logo">
+</p>
 
-<img src="docs/logo.png" width="96" alt="Logo">
+# Device Scanner 🔍
 
-Aplikasi desktop (Kotlin + Compose Desktop + [dadb](https://github.com/mobile-dev-inc/dadb)) untuk memeriksa HP Android, fokus Samsung, lewat kabel USB dan ADB tanpa root. Tujuan akhir: deteksi sparepart non-ori/KW. Tahap sekarang: deteksi HP tercolok, status otorisasi USB debugging, dan scan identitas + baterai.
+<p align="center">
+  <strong>Read-Only, Privacy-First Android & Samsung Diagnostics Desktop App (No Root)</strong><br>
+  <em>Built with Kotlin, Compose Desktop &amp; ADB — inspect hardware originality, battery health, financial block / Knox Guard &amp; bypass signs, and spyware indicators over USB.</em>
+</p>
 
-## Aktifkan USB debugging di HP Samsung
+<p align="center">
+  <img src="https://img.shields.io/badge/Platform-macOS%20(DMG)%20%7C%20JVM%2017%2B-black?style=flat-square&logo=apple" alt="Platform">
+  <img src="https://img.shields.io/badge/Language-Kotlin%202.4%20%2F%20Compose%20Desktop-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin">
+  <img src="https://img.shields.io/badge/Android-No%20Root%20(ADB%20Read--Only)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android ADB">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20(Zero%20Telemetry)-success?style=flat-square" alt="Zero Telemetry">
+  <a href="https://github.com/faizazharr/device-scanner/actions/workflows/ci.yml"><img src="https://github.com/faizazharr/device-scanner/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
+  <a href="https://saweria.co/izarakuro"><img src="https://img.shields.io/badge/Support-Saweria-orange?style=flat-square&logo=coffeescript&logoColor=white" alt="Support on Saweria"></a>
+  <a href="https://ko-fi.com/izarakuro"><img src="https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=flat-square&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
 
-1. **Settings > About phone > Software information**, ketuk **Build number** 7 kali sampai muncul "Developer mode has been enabled".
-2. Kembali ke **Settings > Developer options**, nyalakan **USB debugging**.
-3. Colok HP ke Mac pakai kabel data (bukan kabel charge saja).
-4. Di HP muncul dialog **"Allow USB debugging?"**: centang *Always allow from this computer*, ketuk **Allow**.
-5. Kalau dialog tidak muncul: cabut-colok kabel, atau di Developer options ketuk **Revoke USB debugging authorizations** lalu colok lagi.
+> **Note on UI Language:** The desktop application UI and exported technician reports are currently in **Bahasa Indonesia** (built with Indonesian secondhand-phone buyers and repair shops in mind, including `XID` region checks and Kemenperin IMEI reminders). Indonesian installation guide: [**`DOWNLOAD.md`**](DOWNLOAD.md).
 
-Cek dari Terminal: `adb devices` harus menampilkan serial dengan status `device` (bukan `unauthorized`).
+---
 
-## Menjalankan
+## 🔒 Privacy & Zero-Data Collection Guarantee
 
-Butuh JDK 17+ dan `adb` (Android SDK platform-tools atau `brew install android-platform-tools`).
+> [!IMPORTANT]
+> ### 🛡️ Official Developer Privacy Mandate
+> **The maintainer and contributors DO NOT COLLECT, HARVEST, TRACK, TRANSMIT, OR STORE ANY PRIVATE INFORMATION OR TELEMETRY** from users who install this application.
+> - **100% Local Processing**: All 50 ADB probes (52 scan steps) run strictly over your local USB connection (`localhost:5037`) in local memory.
+> - **Strictly Read-Only & No Root**: Device Scanner never installs APKs, changes settings, removes apps, or modifies anything on the inspected phone.
+> - **On-Device PII Redaction**: Account names/emails (`dumpsys account`) and user display names (`dumpsys user`) are redacted directly on the phone before leaving ADB.
+> - **Zero Telemetry & No Cloud Backend**: No tracking SDKs, no remote servers. Reports are exported only when you click **Simpan laporan** (`~/Documents/Device Scanner/`), and per-device scan history is stored locally (`~/Library/Application Support/Device Scanner/history/`).
+
+See [**`SECURITY.md`**](SECURITY.md) for the full privacy and vulnerability-disclosure policy.
+
+---
+
+## ✨ Key Features
+
+Every check is color-coded (green = normal, amber = attention, red = problem, gray = not checked / unavailable), explained in plain language with expandable technical details, and tagged with a confidence level: **Pasti** (certain), **Indikasi kuat** (strong indication), or **Indikasi lemah** (weak indication).
+
+### 1. 🔒 Financial Block, MDM & Anti-Bypass Inspection ([`FinancialLock.kt`](src/main/kotlin/FinancialLock.kt))
+Designed to help buyers catch financed/leased phones **and** common bypass tricks before paying:
+- **Samsung Knox Guard (KG)**: inspects `knox.kg.state` (`Completed`, `Locked`, `Active`, `Blink`/`Blinking`/`Reminder`, `Pending`/`Activating`, `Broken`/`Error`, `Completing`, `Prenormal`, `Checking`, `Normal`), `ro.boot.kg`, `ro.boot.kg.bit`, and parses `dumpsys knoxguard_service` **log history** to detect state mismatches or prior `Locked`/`Active` records.
+- **Anti-Bypass Integrity**: detects disabled or user-uninstalled core guard agents (`com.samsung.android.kgclient`, `com.sec.enterprise.knox.cloudmdm.smdms`), tampered secondary Knox/OTA packages (`klmsagent`, `kpecore`, `mdm`, `wssyncmldm`, `soagent`), tripped Knox / unlocked bootloader / non-green verified boot, and incomplete setup wizard (`device_provisioned=0` / `user_setup_complete=0`).
+- **Device Owner, Financed Type & MDM**: parses `dumpsys device_policy` (with `cmd device_policy list-owners` fallback), `Device Owner Type = 1` (`DEVICE_OWNER_TYPE_FINANCED`), `Profile Owner` (distinguishing organization-owned COPE, Work Profile, and Samsung Secure Folder), multi-user device admins, and Android 14+ roles (`FINANCED_DEVICE_KIOSK`, `DEVICE_POLICY_MANAGEMENT_ROLE_HOLDER`, `SYSTEM_SUPERVISION` / `dumpsys supervision`).
+- **System Restrictions**: reads `dumpsys user` (User 0 & global device-policy restrictions only—ignoring `Guest restrictions`), Samsung `dumpsys restriction_policy` (`factoryresetallowed`, `firmwarerecoveryallowed`, `powerOffAllowed`, `safeModeAllowed`, `OTAUpgradeEnabled`), and `ProKioskManager`.
+- **Financing, MDM & Bypass Apps**: detects enabled AOSP/Google Device Lock Controller & CloudDPC (ignoring disabled stock stubs), Samsung Finance+, PayJoy, Trustonic Telecoms (excluding standard TEE modules), NuovoPay, Workspace ONE, Intune, SOTI, Hexnode, SureMDM, Scalefusion, ManageEngine, Alliance Shield X, and Package Disabler.
+- **Network Readiness & Filter Detection**: flags airplane mode, offline / unvalidated internet, strict `hostname` Private DNS (ignoring `opportunistic`), HTTP proxy, and active / always-on lockdown VPN.
+- **Retail Demo & LDU**: flags active retail demo mode and Samsung Live Demo Unit model codes (`SM-*X`).
+- **FRP & SIM Lock**: checks logged-in Google/Samsung account counts (emails redacted), Android 16+ Trade-in Mode FRP when available, and `gsm.sim.state` carrier lock flags.
+
+### 2. 🧩 Hardware Originality & Battery Health
+| Area | How it is checked (ADB, no root) |
+|---|---|
+| **Battery** | `dumpsys battery` (Samsung `ASOC`/`BSOH`, max temperature), `LLB CAL` manufacture date vs. mainboard `ril.rfcal_date` (> 4 months diff = likely replaced), plus Android 14+ official `service call batteryproperties` and Android 16+ `tradeinmode getstatus` when supported. |
+| **Display** | Under-display fingerprint health (aftermarket LCD/non-original panels typically break it), max refresh rate vs. official model spec, and HDR luminance from `dumpsys display`. |
+| **Guided Fingerprint Test** | Live 30-second test watching `dumpsys fingerprint` accept/reject counters as you unlock with a finger. |
+| **Cameras** | Public camera count, resolution (including binned vs. 200 MP `pixelArraySizeMaximumResolution`), aperture, focal length, OIS, flash, and focal-length role (`Utama`, `Ultra-wide`, `Zoom ±Nx`, `Selfie`). |
+| **Sensors & Features** | Verifies accelerometer, gyroscope, magnetometer, light, and proximity sensors; compares hardware features against [`ModelSpecs.kt`](src/main/kotlin/ModelSpecs.kt) (Galaxy A52s 5G, S22/S23/S24/S25 Ultra, S24, S24+). |
+| **Storage, RAM & Connectivity** | `dumpsys diskstats`, `/proc/meminfo`, `gsm.sim.state`, `dumpsys telephony.registry`, Wi-Fi, Bluetooth, NFC, GPS, and USB mode. |
+| **System & Security** | Knox warranty bit, security patch age, verified boot, bootloader lock state, encryption, and CSC region. |
+| **Scan History** | Saves per-serial TSV snapshots locally to detect sudden battery replacements or verdict changes across visits. |
+
+### 3. 🦠 Security & Hijack Indicators ([`Security.kt`](src/main/kotlin/Security.kt))
+- Exact package match against **503 bundled indicators** from [AssoEchap `stalkerware-indicators`](https://github.com/AssoEchap/stalkerware-indicators) (CC-BY 4.0).
+- Third-party accessibility services & notification listeners (OTP/chat access).
+- Sideloaded apps installed outside official stores, highlighting hidden apps with no launcher icon.
+- `REQUEST_INSTALL_PACKAGES` and `SYSTEM_ALERT_WINDOW` permissions, global HTTP proxy, active VPN, root indicators, wireless debugging, and Google Play Protect consent.
+
+### 4. 📄 Screening Report & Printable HTML Export
+- **3 Tabs**: *Laporan screening* (verdict, coverage %, originality table, fingerprint test, scan history, usage history, financial & security cards, recommendations, interactive manual checklist), *Ringkasan kondisi*, and *Detail perangkat* (8 quick spec tiles + expandable 8-section technical inventory).
+- **One-Click HTML Export**: generates a self-contained, HTML-escaped report with an embedded logo in `~/Documents/Device Scanner/` and opens it in your browser (`Cmd+P` to save as PDF).
+
+---
+
+## ⚠️ Honest Limitations (Important)
+
+Without root or remote server access, **no USB/ADB tool can guarantee**:
+1. **Cloud-side enrollment** in Samsung KME, Google Zero-Touch, or a lender's backend database (or unsecured credit-card/paylater installments without a device lock). For full certainty when buying a used phone:
+   - Check **`KG STATUS: COMPLETED`** directly in **Samsung Download Mode** (power off, hold `Vol+` + `Vol−`, plug in USB).
+   - Connect the phone to **Wi-Fi without VPN or custom Private DNS** for a few minutes.
+   - Perform a **factory reset with Wi-Fi enabled** before finalizing payment.
+2. **IMEI / Kemenperin blocklist**: dial `*#06#` and verify on `imei.kemenperin.go.id` (match with the box).
+3. **Physical defects**: swollen/leaking batteries, screen burn-in/lines, speaker/mic quality, camera focus/dust, or replaced parts that don't expose software counters.
+4. **Antivirus scanning**: `Security.kt` checks settings, permissions, and package names—it cannot inspect APK contents without root.
+
+---
+
+## 🚀 Installation & Running
+
+### Option 1: macOS `.dmg` Installer (Recommended)
+Follow the Indonesian step-by-step guide in [**`DOWNLOAD.md`**](DOWNLOAD.md), or:
+1. Install ADB: `brew install android-platform-tools`
+2. Download the latest `.dmg` from [**GitHub Releases**](../../releases) and drag **Device Scanner.app** into **Applications**.
+3. On first launch (unsigned build), right-click → **Open**, or run:
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Device Scanner.app"
+   ```
+
+### Option 2: Run / Build from Source (Developers)
+Prerequisites: **JDK 17+** and **`adb`** (`brew install android-platform-tools` or Android SDK Platform-Tools).
 
 ```bash
+# 1. Clone the repository
+git clone https://github.com/faizazharr/device-scanner.git
+cd device-scanner
+
+# 2. Run the desktop app
 ./gradlew run
+
+# 3. Run the unit test suite (no device required)
+./gradlew test
+
+# 4. Build macOS .app bundle (build/compose/binaries/main/app/Device Scanner.app)
+./gradlew createDistributable
+
+# 5. Build macOS .dmg installer (build/compose/binaries/main/dmg/)
+./gradlew packageDmg
 ```
 
-Daftar perangkat diperbarui tiap 2 detik. Klik **Scan sekarang**. Log debug tampil di panel kiri bawah dan di terminal.
+### Enable USB Debugging on the Phone
+1. **Settings > About phone > Software information** → tap **Build number** 7 times.
+2. **Settings > Developer options** → enable **USB debugging**.
+3. Connect with a **data-capable USB cable**, unlock the screen, and tap **Allow** on *"Allow USB debugging?"*.
+4. Click **Scan sekarang** in Device Scanner. *(Turn USB debugging back off once finished.)*
 
-Tes parser: `./gradlew test`
+---
 
-## Laporan screening
+## 📚 Documentation & Community
 
-Tab pertama setelah scan, seperti laporan teknisi servis: vonis besar (semua asli / ada yang diganti / mencurigakan / terkunci finansial), status tiap komponen (**Asli**, **Diganti**, **Mencurigakan**, **Belum bisa dicek**) dengan alasan sederhana, riwayat pemakaian (umur HP, umur baterai, kesehatan, suhu tertinggi), kunci finansial, rekomendasi, dan daftar cek manual. Tombol **Simpan laporan** menyimpan HTML ke `~/Documents/Device Scanner/` dan membukanya di browser (Cmd+P untuk PDF).
-
-## Tampilan per kondisi
-
-Menunggu HP (langkah aktifkan USB debugging), HP belum diizinkan, HP siap, sedang memindai (progres per langkah), gagal (ADB tidak jalan, HP tidak merespons, kabel tercabut, belum diizinkan) dengan tombol **Coba lagi**, dan data yang tidak tersedia ditampilkan abu-abu beserta alasan dan cara cek manual.
-
-## Yang dicek
-
-Hasil ditampilkan per komponen dengan warna (hijau normal, kuning perhatian, merah bermasalah, abu-abu belum bisa dicek), satu kalimat bahasa awam, dan detail teknis yang bisa dibuka. Tiap hasil diberi label seberapa yakin: **Pasti**, **Indikasi kuat**, atau **Indikasi lemah**.
-
-| Komponen | Cara cek (ADB, tanpa root) |
+| Document | Purpose |
 |---|---|
-| Baterai | `dumpsys battery`: ASOC/BSOH Samsung, suhu tertinggi, tanggal produksi baterai (`LLB CAL`) dibanding tanggal produksi mesin (`ril.rfcal_date`). Selisih > 4 bulan = baterai pernah diganti. |
-| Layar | Sidik jari di dalam layar hanya jalan di panel OLED asli; refresh rate maksimal dan kecerahan HDR dari `dumpsys display`. |
-| Sidik jari | `dumpsys fingerprint`: jenis sensor, jumlah terdaftar, error HAL. |
-| Kamera | `dumpsys media.camera`: jumlah kamera terdeteksi. |
-| Sensor | `dumpsys sensorservice`: sensor gerak, giroskop, kompas, cahaya, jarak harus ada. |
-| Penyimpanan & RAM | `dumpsys diskstats`, `/proc/meminfo`. |
-| Jaringan seluler | `gsm.sim.state`, `dumpsys telephony.registry`: SIM, operator, sinyal. |
-| Wi-Fi & Bluetooth | Status nyala (perlu dinyalakan untuk dicek). |
-| Sistem & keamanan | Knox warranty bit, patch keamanan, bootloader, CSC. |
-| Kunci & finansial | `knox.kg.state` + `ro.boot.kg.bit` + riwayat `dumpsys knoxguard_service` (Active/Locked/Blink/Broken = bermasalah; Prenormal/Checking/Completing = perlu verifikasi), deteksi bypass (agen Knox Guard/KME/OTA dinonaktifkan atau dihapus dari user, Private DNS kustom, VPN lockdown, proxy, HP offline, setup awal belum selesai, integritas sistem/Knox), Device Owner & `Device Owner Type` (`FINANCED = 1`), Profile Owner (COPE/Work Profile), semua device admin, role Android 14+ (`FINANCED_DEVICE_KIOSK`, `SYSTEM_SUPERVISION`), pembatasan sistem (`dumpsys user`, `dumpsys restriction_policy`, `ProKioskManager`), aplikasi pengunci kredit & MDM (Samsung Finance+, PayJoy, Trustonic Telecoms, NuovoPay, Device Lock Controller aktif, Intune/Workspace ONE/SOTI/Hexnode/SureMDM/Scalefusion/ManageEngine, alat penonaktif paket), unit demo (LDU/Retail), akun Google/Samsung (FRP, email disensor langsung di HP), dan kunci operator. Pendaftaran server jarak jauh (KME/Zero-Touch/database leasing) dan blokir IMEI Kemenperin tidak bisa dipastikan hanya lewat kabel — perlu cek Download Mode & reset pabrik saat online. |
+| [**`DOWNLOAD.md`**](DOWNLOAD.md) | Panduan instalasi `.dmg` & USB debugging (Bahasa Indonesia) |
+| [**`ARCHITECTURE.md`**](ARCHITECTURE.md) | Tech stack, module layout, data flow, ADB discovery & confidence design |
+| [**`CONTRIBUTING.md`**](CONTRIBUTING.md) | Read-only rules, privacy agreement, testing & PR workflow |
+| [**`SECURITY.md`**](SECURITY.md) | Privacy mandate, ethical-use scope & vulnerability reporting |
+| [**`ROADMAP.md`**](ROADMAP.md) | Current baseline & upcoming milestones |
+| [**`CHANGELOG.md`**](CHANGELOG.md) | Release history & unreleased changes |
+| [**`RELEASING.md`**](RELEASING.md) | SemVer & automated GitHub Actions release process |
+| [**`CODE_OF_CONDUCT.md`**](CODE_OF_CONDUCT.md) | Contributor Covenant v2.1 |
 
-Tab **Detail perangkat** dibuka dengan 8 kotak spesifikasi singkat (layar, prosesor, RAM, penyimpanan, baterai, kamera, sistem, umur HP) dan daftar fitur yang dimiliki. Data teknis lengkap disembunyikan di balik tombol **Lihat**: identitas, sistem operasi, keamanan (verified boot, bootloader, enkripsi), prosesor/GPU/RAM, layar, baterai (kapasitas desain vs estimasi), penyimpanan, konektivitas, spesifikasi tiap kamera, fitur hardware, dan daftar semua sensor. Tiap baris diberi penjelasan singkat untuk orang awam.
+> **Privacy reminder for contributors:** Never commit unredacted screenshots showing real serial numbers or personal app lists, exported `Laporan-*.html` files, scan history TSVs, raw `adb`/`dumpsys`/`getprop` dumps, or signing keys. Use an emulator or redact sensitive data first.
 
-Tidak bisa dibaca tanpa root: IMEI (pakai *#06#), jumlah siklus baterai pasti, pembuat panel layar dan chip memori.
+---
 
-Batasan: baterai menggembung atau bocor tidak bisa dideteksi lewat software, perlu cek fisik.
+## ☕ Support & Donations
 
-> **Catatan privasi saat berkontribusi:** Jangan commit screenshot yang masih menampilkan nomor seri asli HP, daftar aplikasi pribadi, atau hasil export `Laporan-*.html`, riwayat scan (`*.tsv`), dump `adb`/`dumpsys`/`getprop`, maupun file kunci/signing. Gunakan perangkat emulator atau sensor data pribadi terlebih dahulu sebelum menambahkan tangkapan layar ke `docs/`.
+Device Scanner is 100% free, ad-free, and telemetry-free. If it helps you inspect devices safely or saves you from buying a locked phone, consider supporting ongoing development:
 
-## Data resmi Android dan inovasi deteksi
+<p align="center">
+  <a href="https://saweria.co/izarakuro">
+    <img src="https://img.shields.io/badge/Donate%20via-Saweria%20(Indonesia)-orange?style=for-the-badge&logo=coffeescript&logoColor=white" alt="Donate via Saweria" height="40">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://ko-fi.com/izarakuro">
+    <img src="https://img.shields.io/badge/Donate%20via-Ko--fi%20(International)-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Donate via Ko-fi" height="40">
+  </a>
+</p>
 
-- **Baterai resmi Android 14+**: tanggal produksi, pemakaian pertama, kesehatan, dan status pengganti dibaca lewat `service call batteryproperties` (tanpa memasang aplikasi). Kalau HAL baterai tidak menyediakannya (misalnya A52s One UI 6.1), dipakai `LLB CAL` Samsung dan ditampilkan "tidak tersedia".
-- **Baterai diganti**: status pengganti resmi, lalu tanggal baterai vs tanggal mesin (`ril.rfcal_date`), lalu tanggal pemakaian pertama.
-- **Trade-in Mode Android 16** (`tradeinmode getstatus`): siklus, sisa umur penyimpanan, status FRP bila tersedia.
-- **Uji sidik jari terpandu**: pengguna membuka kunci dengan jari, aplikasi memantau penghitung `dumpsys fingerprint`. Sensor di bawah layar yang mati adalah tanda layar KW.
-- **Refresh rate vs spesifikasi resmi**: layar 60 Hz di model 120 Hz ditandai.
-- **Cakupan pemeriksaan** di vonis, dan **riwayat scan per HP** di `~/Library/Application Support/Device Scanner/history/` untuk mendeteksi baterai yang tiba-tiba baru.
+- 🇮🇩 **Indonesia (Saweria)**: [**https://saweria.co/izarakuro**](https://saweria.co/izarakuro) *(QRIS, GoPay, OVO, DANA, LinkAja, ShopeePay)*
+- 🌍 **International (Ko-fi)**: [**https://ko-fi.com/izarakuro**](https://ko-fi.com/izarakuro) *(PayPal, Credit/Debit Cards, Apple Pay, Google Pay)*
 
-## Keamanan & pembajakan
+---
 
-Indikator virus, penyadap (stalkerware), dan aplikasi pembajak, tanpa root dan tanpa mengubah apa pun di HP: cocokkan paket dengan daftar publik [AssoEchap stalkerware-indicators](https://github.com/AssoEchap/stalkerware-indicators) (CC-BY 4.0, dibundel di `src/main/resources/stalkerware.tsv`), izin aksesibilitas dan pembaca notifikasi pihak ketiga, aplikasi dari luar toko resmi yang tidak punya ikon (tersembunyi), izin memasang aplikasi lain, proxy/VPN aktif, root (Magisk, `su`, verified boot oranye), wireless debugging, dan Play Protect. Tiap temuan diberi tingkat risiko, label keyakinan, dan langkah tindakan. Ini bukan antivirus penuh: tanpa root isi file aplikasi tidak bisa dipindai.
+## 📄 License & Credits
 
-## Spesifikasi resmi per model
-
-`src/main/kotlin/ModelSpecs.kt` berisi spesifikasi resmi (S Pen, NFC, UWB, barometer, sidik jari, OIS, baterai, kamera) untuk Galaxy A52s 5G, S22/S23/S24/S25 Ultra, S24 dan S24+. Tambah model cukup satu baris. Fitur dinilai sebagai **Ada**, **Tidak tersedia di model ini** (netral, memang tidak disediakan), **Seharusnya ada, tidak terdeteksi** (kuning, bisa rusak/diganti), atau **Tidak terdeteksi** bila model belum ada di basis data atau datanya tidak terbaca (tidak menebak).
-
-## HP lain dan flagship (Galaxy S Ultra)
-
-Pembacaan tidak terikat ke satu model. Data yang tidak tersedia di suatu HP tampil abu-abu atau "-", bukan error (ada tes `emptyScanDoesNotCrash`, dan sudah dicoba di emulator Android 17). Untuk flagship: kamera resolusi tinggi (200 MP) dibaca dari `pixelArraySizeMaximumResolution`, peran kamera (Utama, Ultra-wide, Zoom ±Nx) dari panjang fokus, S Pen dan UWB dari daftar fitur, nama chip Snapdragon 8 Gen/Elite dan Exynos terbaru dikenali. Belum diuji di S Ultra asli.
-
-## Logo dan paket aplikasi
-
-Logo digambar di `src/main/kotlin/Logo.kt`. Setelah mengubahnya, jalankan `./gradlew exportIcon` untuk membuat ulang `src/main/resources/icon.png` (ikon Dock) dan `packaging/icon.icns`. Aplikasi `.app` dengan nama dan ikon sendiri: `./gradlew createDistributable` (hasil di `build/compose/binaries/main/app/`). Paket `.dmg`: `./gradlew packageDmg`.
+- **Device Scanner** is licensed under the [**MIT License**](LICENSE). Copyright © 2026 **Faiz Azhar Ristya Nugraha**.
+- Bundled stalkerware indicator list ([`src/main/resources/stalkerware.tsv`](src/main/resources/stalkerware.tsv)) is sourced from [**AssoEchap/stalkerware-indicators**](https://github.com/AssoEchap/stalkerware-indicators) under **CC-BY 4.0**.
+- ADB client powered by [**mobile-dev-inc/dadb**](https://github.com/mobile-dev-inc/dadb).
