@@ -101,7 +101,10 @@ HAL deaths since last reboot: 0"""
             props = mapOf("knox.kg.state" to "Completed", "gsm.sim.state" to "LOADED"),
             raw = mapOf(
                 "device_policy" to "  Enabled Device Admins (User 0, provisioningState: 3):\n    com.google.android.gms/.mdm.receivers.MdmDeviceAdminReceiver:\n      uid=1\n  Device Owner Type: -1",
-                "accounts" to "",
+                "packages" to "package:com.samsung.android.kgclient\npackage:com.sec.enterprise.knox.cloudmdm.smdms",
+                "users" to "Users:\n  UserInfo{0:USER:4c13}\n    Effective restrictions:\n      none\nDevice properties:\n  Device managed: false",
+                "net_online" to "Active default network: 1\n  NetworkAgentInfo{INTERNET&VALIDATED}",
+                "accounts" to "  Accounts: 0",
             ),
         ))
         assertEquals(Severity.OK, c.severity)

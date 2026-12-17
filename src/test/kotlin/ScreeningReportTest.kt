@@ -5,11 +5,19 @@ import kotlin.test.assertTrue
 
 class ScreeningReportTest {
     private val now = LocalDateTime.of(2026, 12, 17, 10, 0)
+    private val cleanLockRaw = mapOf(
+        "device_policy" to "Current Device Policy Manager state:\n  Enabled Device Admins (User 0, provisioningState: 0):\n  Device Owner Type: -1",
+        "packages" to "package:com.samsung.android.kgclient\npackage:com.sec.enterprise.knox.cloudmdm.smdms",
+        "users" to "Users:\n  UserInfo{0:USER:4c13}\n    Effective restrictions:\n      none\nDevice properties:\n  Device managed: false",
+        "net_online" to "Active default network: 1\n  NetworkAgentInfo{INTERNET&VALIDATED}",
+        "accounts" to "  Accounts: 0",
+    )
+
     private fun scan(battDate: String?, knox: String = "0", kg: String = "Completed") = ScanResult(
         emptyMap(),
         mapOf("ril.rfcal_date" to "2022.01.27", "ro.boot.warranty_bit" to knox, "knox.kg.state" to kg, "ro.product.model" to "SM-A528B", "ro.product.manufacturer" to "samsung"),
         buildMap { put("health", "2"); put("mSavedBatteryAsoc", "85"); battDate?.let { put("LLB CAL", it) } },
-        emptyMap(), null,
+        cleanLockRaw, null,
     )
 
     @Test fun originalPhone() {

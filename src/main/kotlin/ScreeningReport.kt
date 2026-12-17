@@ -85,12 +85,18 @@ object ScreeningReport {
         val (verdict, detail, sev) = when {
             security.severity == Severity.BAD -> Triple("Ditemukan risiko keamanan serius", security.summary, Severity.BAD)
             lock.severity == Severity.BAD -> Triple("HP terkunci / bermasalah finansial", lock.summary, Severity.BAD)
+            lock.severity == Severity.WARN && FinancialLock.hasFinancialRisk(lock) ->
+                Triple("Status finansial belum sepenuhnya aman", lock.summary, Severity.WARN)
             replaced.isNotEmpty() -> Triple("Ada komponen yang diganti", "Diganti: ${replaced.joinToString { it.name.lowercase() }}.", Severity.WARN)
             suspicious.isNotEmpty() -> Triple("Ada yang mencurigakan", "Perlu dicek teknisi: ${suspicious.joinToString { it.name.lowercase() }}.", Severity.WARN)
+            lock.severity == Severity.WARN ->
+                Triple("Ada akun/kunci yang perlu dilepas", lock.summary, Severity.WARN)
             // Too little data (e.g. non-Samsung phones) must not read as a clean bill of health.
             parts.count { it.status != PartStatus.BELUM } * 2 < parts.size ->
                 Triple("Belum cukup data untuk menilai keaslian", "Sebagian besar bagian tidak bisa dibaca di HP ini. Andalkan cek manual teknisi.", Severity.UNKNOWN)
-            else -> Triple("Tidak ditemukan komponen yang diganti", "${parts.count { it.status == PartStatus.ASLI }} bagian terindikasi asli dan ${parts.count { it.status == PartStatus.BERFUNGSI }} berfungsi normal. Sisanya perlu dicek manual.", Severity.OK)
+            lock.severity == Severity.UNKNOWN ->
+                Triple("Status finansial belum bisa diverifikasi", lock.summary, Severity.UNKNOWN)
+            else -> Triple("Tidak ditemukan komponen yang diganti", "${parts.count { it.status == PartStatus.ASLI }} bagian terindikasi asli dan ${parts.count { it.status == PartStatus.BERFUNGSI }} berfungsi normal. Tidak ada tanda kunci finansial lokal; sisanya perlu dicek manual.", Severity.OK)
         }
 
         val uptime = r.raw["uptime"]?.trim()?.split(" ")?.firstOrNull()?.toDoubleOrNull()?.toLong()
@@ -115,14 +121,20 @@ object ScreeningReport {
                 .forEach { add("${it.name}: ${it.action.ifEmpty { it.text }}") }
         }.distinct()
 
-        val manual = listOf(
-            "Tekan *#06# dan cocokkan IMEI dengan dus, lalu cek di imei.kemenperin.go.id.",
-            "Periksa bodi: baut, celah layar, dan tutup belakang terangkat (tanda baterai menggembung).",
-            "Coba speaker, mikrofon (rekam suara), dan getar.",
-            "Coba semua kamera, termasuk zoom dan flash.",
-            "Tekan semua tombol dan colok charger untuk cek port.",
-            "Coba layar sentuh di seluruh area dan cek ada bercak atau garis.",
-        )
+        val manual = buildList {
+            if (FinancialLock.isSamsung(r)) {
+                add("Samsung Download Mode: matikan HP, tahan Vol+ & Vol− lalu colok kabel USB, dan pastikan KG STATUS bertuliskan COMPLETED (bukan Active, Locked, Prenormal, atau Checking).")
+            }
+            add("Verifikasi bebas blokir server: sambungkan HP ke Wi-Fi tanpa VPN/Private DNS minimal 5 menit, lalu lakukan factory reset dengan Wi-Fi aktif untuk memastikan tidak muncul kunci KME, Zero-Touch, atau leasing.")
+            add("Pastikan menu Reset pabrik dan Software update bisa dibuka (tidak dikunci/abu-abu), serta tidak ada aplikasi asing di Settings > Security > Device admin apps & Work profile.")
+            add("Tekan *#06# dan cocokkan IMEI dengan dus, lalu cek di imei.kemenperin.go.id.")
+            add("Jika memungkinkan, uji dengan kartu SIM dari operator berbeda untuk memastikan bebas kunci operator.")
+            add("Periksa bodi: baut, celah layar, dan tutup belakang terangkat (tanda baterai menggembung).")
+            add("Coba speaker, mikrofon (rekam suara), dan getar.")
+            add("Coba semua kamera, termasuk zoom dan flash.")
+            add("Tekan semua tombol dan colok charger untuk cek port.")
+            add("Coba layar sentuh di seluruh area dan cek ada bercak atau garis.")
+        }
 
         val model = listOfNotNull(r.props["ro.product.manufacturer"]?.replaceFirstChar { it.uppercase() }, r.props["ro.product.model"]).joinToString(" ").ifBlank { "HP tidak dikenal" }
         return Screening(model, r.props["ro.serialno"] ?: "-", now, verdict, detail, sev, parts, usage, comps.getValue("Baterai"), lock, security, recs, manual)
@@ -143,7 +155,7 @@ object ScreeningReport {
                 header img{width:52px;height:52px} h1{font-size:22px;margin:0} .sub{color:#6b7685;font-size:13px}
                 .verdict{margin:22px 0;padding:18px 20px;border-radius:14px;border:1px solid}
                 .verdict h2{margin:0 0 4px;font-size:21px} .ok{color:#127a4a} .warn{color:#a36500} .bad{color:#c0392b} .muted{color:#6b7685}
-                .verdict.ok{background:#e9f8f0;border-color:#9fdcbc} .verdict.warn{background:#fff6e5;border-color:#f3cf86} .verdict.bad{background:#fdecea;border-color:#f1a59d}
+                .verdict.ok{background:#e9f8f0;border-color:#9fdcbc} .verdict.warn{background:#fff6e5;border-color:#f3cf86} .verdict.bad{background:#fdecea;border-color:#f1a59d} .verdict.muted{background:#f2f4f7;border-color:#d0d7de}
                 h3{font-size:16px;margin:26px 0 10px} table{width:100%;border-collapse:collapse;font-size:14px}
                 td,th{padding:9px 10px;border-bottom:1px solid #e3e8ef;text-align:left;vertical-align:top} th{color:#6b7685;font-weight:600;font-size:12px}
                 .pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
@@ -164,12 +176,12 @@ object ScreeningReport {
             s.usage.forEach { u -> append("<tr><td>${esc(u.label)}</td><td>${u.value?.let(::esc) ?: "<span class=\"na\">Tidak tersedia: ${esc(u.reason)}</span>"}</td></tr>") }
             append("</table><h3>Keamanan &amp; pembajakan</h3><p class=\"sub\">${esc(s.security.summary)} Bukan antivirus penuh: tanpa root isi file aplikasi tidak bisa dipindai.</p><table>")
             s.security.checks.forEach { c -> append("<tr><td>${esc(c.name)}</td><td><span class=\"pill ${sevClass(c.severity)}\">${c.severity.label()}</span></td><td>${esc(c.text)}${if (c.action.isNotEmpty() && c.severity != Severity.OK) "<br><b>Tindakan:</b> ${esc(c.action)}" else ""}</td></tr>") }
-            append("</table><h3>Kunci &amp; finansial</h3><table>")
-            s.lock.checks.forEach { c -> append("<tr><td>${esc(c.name)}</td><td><span class=\"pill ${sevClass(c.severity)}\">${c.severity.label()}</span></td><td>${esc(c.text)}</td></tr>") }
+            append("</table><h3>Kunci &amp; finansial</h3><p class=\"sub\">${esc(s.lock.summary)}</p><table>")
+            s.lock.checks.forEach { c -> append("<tr><td>${esc(c.name)}</td><td><span class=\"pill ${sevClass(c.severity)}\">${c.severity.label()}</span><div class=\"conf\">${c.confidence.label}</div></td><td>${esc(c.text)}${if (c.action.isNotEmpty() && c.severity != Severity.OK) "<br><b>Tindakan:</b> ${esc(c.action)}" else ""}</td></tr>") }
             append("</table>")
             if (s.recommendations.isNotEmpty()) { append("<h3>Rekomendasi</h3><ul>"); s.recommendations.forEach { append("<li>${esc(it)}</li>") }; append("</ul>") }
             append("<h3>Cek manual oleh teknisi</h3><ul style=\"list-style:none;padding-left:4px\">"); s.manualChecks.forEach { append("<li>☐ ${esc(it)}</li>") }; append("</ul>")
-            append("<footer>Dibuat oleh Device Scanner lewat koneksi USB (ADB), tanpa root. Pasti = dari tanda permanen di mesin HP; Indikasi kuat = data sensor/chip; Indikasi lemah = laporan sistem, sebaiknya dicek langsung. Baterai menggembung, kondisi fisik, dan blokir IMEI tidak bisa dideteksi lewat kabel. Daftar aplikasi penyadap: AssoEchap stalkerware-indicators (CC-BY 4.0).</footer>")
+            append("<footer>Dibuat oleh Device Scanner lewat koneksi USB (ADB), tanpa root. Pasti = dari tanda permanen di mesin HP; Indikasi kuat = data sensor/chip/layanan sistem; Indikasi lemah = laporan sistem, sebaiknya dicek langsung. Pendaftaran server jarak jauh (KME, Zero-Touch, database leasing), baterai menggembung, kondisi fisik, dan blokir IMEI tidak bisa dipastikan hanya lewat kabel. Daftar aplikasi penyadap: AssoEchap stalkerware-indicators (CC-BY 4.0).</footer>")
             append("</body></html>")
         }
     }

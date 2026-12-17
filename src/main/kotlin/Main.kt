@@ -488,8 +488,8 @@ fun ScreeningPage(r: ScanResult, history: Pair<List<PastScan>, List<String>>) {
             }
         }
 
-        ComponentCard(s.security, Modifier.fillMaxWidth())
         ComponentCard(s.lock, Modifier.fillMaxWidth())
+        ComponentCard(s.security, Modifier.fillMaxWidth())
 
         if (s.recommendations.isNotEmpty()) Panel {
             SectionTitle("Rekomendasi")
@@ -806,9 +806,13 @@ fun Verdict(components: List<Component>) {
     val warn = components.count { it.severity == Severity.WARN }
     val bad = components.count { it.severity == Severity.BAD }
     val unknown = components.count { it.severity == Severity.UNKNOWN }
+    val lock = components.firstOrNull { it.name == "Kunci & finansial" }
     val (headline, color) = when {
+        lock?.severity == Severity.BAD -> "HP terkunci / bermasalah finansial" to C.bad
         bad > 0 -> "Ada $bad komponen bermasalah" to C.bad
+        lock?.severity == Severity.WARN && FinancialLock.hasFinancialRisk(lock) -> "Status finansial perlu diperiksa" to C.warn
         warn > 0 -> "HP normal, $warn hal perlu diperhatikan" to C.warn
+        lock?.severity == Severity.UNKNOWN -> "Status finansial belum bisa diverifikasi" to C.muted
         else -> "HP dalam kondisi baik" to C.ok
     }
     Row(
@@ -816,7 +820,7 @@ fun Verdict(components: List<Component>) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-            Text(if (bad > 0) "✕" else if (warn > 0) "!" else "✓", color = C.bg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(if (bad > 0) "✕" else if (warn > 0) "!" else if (color == C.muted) "?" else "✓", color = C.bg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
