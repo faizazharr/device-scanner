@@ -20,7 +20,9 @@ The format follows [Semantic Versioning](https://semver.org/).
   - Network readiness & filter detection (airplane mode, validated internet, strict `hostname` Private DNS, HTTP proxy, VPN / always-on VPN lockdown).
   - Explicit informational disclosures for server-side KME / Zero-Touch / leasing enrollment and Kemenperin IMEI checks.
 - On-device redaction of account names/emails (`name=REDACTED`) and user display names in ADB probes.
-- Comprehensive unit tests in [`src/test/kotlin/FinancialLockTest.kt`](src/test/kotlin/FinancialLockTest.kt).
+- Bilingual UI & HTML report support (**English default** + **Bahasa Indonesia**) via [`src/main/kotlin/I18n.kt`](src/main/kotlin/I18n.kt) with an instant `EN | ID` sidebar toggle persisted through `java.util.prefs`.
+- Bilingual (English & Bahasa Indonesia) installation guide in [`DOWNLOAD.md`](DOWNLOAD.md).
+- Comprehensive unit tests in [`src/test/kotlin/FinancialLockTest.kt`](src/test/kotlin/FinancialLockTest.kt) and [`src/test/kotlin/I18nTest.kt`](src/test/kotlin/I18nTest.kt).
 - Open-source repository documentation, `.aiignore`, expanded `.gitignore`, GitHub issue/PR templates, `FUNDING.yml`, and GitHub Actions CI/Release workflows.
 
 ### Changed

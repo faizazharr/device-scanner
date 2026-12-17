@@ -11,6 +11,7 @@ This document outlines the planned technical milestones and feature enhancements
 - [x] **Battery & Hardware Originality**: `LLB CAL` vs. `ril.rfcal_date`, Android 14+ `batteryproperties`, Android 16+ `tradeinmode`, guided under-display fingerprint test, refresh-rate check, camera/sensor/feature inspection.
 - [x] **Security & Hijack Indicators**: Bundled AssoEchap stalkerware database (503 packages, CC-BY 4.0), accessibility/notification listeners, hidden sideloaded apps, proxy/VPN, root, Play Protect.
 - [x] **Screening Report & History**: Printable self-contained HTML export and local per-device TSV scan history.
+- [x] **Bilingual UI & Reports (EN / ID)**: English default with instant `EN | ID` sidebar toggle and localized HTML report export.
 - [x] **macOS Distribution**: Double-clickable `.app` bundle and `.dmg` installer with automatic ADB path discovery.
 
 ---
@@ -18,7 +19,7 @@ This document outlines the planned technical milestones and feature enhancements
 ## 🔮 Upcoming Milestones
 
 ### 📌 Milestone 1: Packaging, Signing & Multi-Language UI (v1.1.0)
-- [ ] **English / Indonesian UI Toggle**: Keep Bahasa Indonesia as default while adding full English UI strings for international contributors and technicians.
+- [x] **English / Indonesian UI Toggle**: English is the default with an instant `EN | ID` switcher persisted via `java.util.prefs` (covering the UI and exported HTML reports).
 - [ ] **Developer ID Signing & Notarization (macOS)**: Sign and notarize release `.dmg` builds so Gatekeeper allows first launch without manual quarantine removal.
 - [ ] **Cross-Platform Installers**: Package Windows (`.msi`/`.exe`) and Linux (`.deb`/`.AppImage`) targets alongside macOS `.dmg`, and expand `Adb.findAdb()` lookup paths for Windows/Linux.
 - [ ] **Redacted / Emulator Screenshots**: Add clean, privacy-safe screenshots to `docs/` and `README.md`.

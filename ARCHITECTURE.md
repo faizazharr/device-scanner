@@ -23,7 +23,8 @@ Technical documentation for building, understanding, and extending **Device Scan
 src/
 ├── main/
 │   ├── kotlin/
-│   │   ├── Main.kt              # Compose Desktop UI, polling loop, ScanState, tabs, fingerprint test
+│   │   ├── Main.kt              # Compose Desktop UI, polling loop, ScanState, EN/ID toggle, tabs, fingerprint test
+│   │   ├── I18n.kt              # Bilingual localization (EN default, ID) backed by Compose state & Preferences
 │   │   ├── Adb.kt               # ADB discovery/startup, host:devices, 50 read-only probes (52 steps), ScanResult
 │   │   ├── FinancialLock.kt     # Knox Guard, anti-bypass, Device/Profile Owner, roles, restrictions, MDM/finance apps, DNS/VPN/offline, LDU, FRP, SIM lock
 │   │   ├── Security.kt          # Stalkerware match, accessibility, notification listeners, hidden sideloaded apps, proxy/VPN, root, Play Protect
@@ -41,6 +42,7 @@ src/
     ├── AdbParseTest.kt          # ADB parsing & core component tests
     ├── DeviceInfoTest.kt        # Camera/feature/uptime/empty-scan resilience tests
     ├── FinancialLockTest.kt     # Financial block, KG history, bypass, MDM, restrictions, DNS/offline, report tests
+    ├── I18nTest.kt              # Default English & Bahasa Indonesia parity tests across UI/report/parsers
     ├── InnovationTest.kt        # Android 14+ battery properties, Trade-in Mode, history, refresh-rate, fingerprint tests
     ├── ModelSpecsTest.kt        # Model spec lookup & feature comparison tests
     ├── ScreeningReportTest.kt   # Verdict priority, coverage, HTML export escaping, friendly errors

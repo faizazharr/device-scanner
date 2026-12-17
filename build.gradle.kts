@@ -30,7 +30,7 @@ compose.desktop {
             modules("java.instrument", "jdk.unsupported")
             packageName = "Device Scanner"
             packageVersion = "1.0.0"
-            description = "Cek keaslian dan kondisi HP Android lewat USB"
+            description = "Inspect Android device originality, battery health, and financial locks over USB"
             vendor = "Device Scanner"
             macOS {
                 bundleID = "id.devicescanner.app"

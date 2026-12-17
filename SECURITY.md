@@ -11,7 +11,7 @@
   - Account names/emails from `dumpsys account` are redacted directly on the phone (`name=REDACTED`) so only account counts and types (`com.google`, `com.osp.app.signin`) are returned.
   - User display names from `dumpsys user` are redacted directly on the phone (`USER` / `REDACTED`).
 - **Local Storage Only**:
-  - Exported HTML reports are written only when you click **Simpan laporan** to `~/Documents/Device Scanner/`.
+  - Exported HTML reports are written only when you click **Save report** / **Simpan laporan** to `~/Documents/Device Scanner/`.
   - Per-device scan history (timestamp, battery date, battery health, verdict — no personal data) is stored locally at `~/Library/Application Support/Device Scanner/history/`.
 
 ---

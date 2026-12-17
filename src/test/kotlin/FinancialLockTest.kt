@@ -1,10 +1,14 @@
 import java.time.LocalDateTime
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FinancialLockTest {
+    @BeforeTest fun useIndonesian() { I18n.current = Lang.ID }
+    @AfterTest fun restoreEnglish() { I18n.current = Lang.EN }
     private val cleanSamsungProps = mapOf(
         "ro.product.manufacturer" to "samsung",
         "ro.product.model" to "SM-A528B",

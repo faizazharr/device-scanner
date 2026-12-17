@@ -38,10 +38,12 @@ object ScanHistory {
         val last = before.lastOrNull() ?: return emptyList()
         return buildList {
             if (last.batteryDate != "-" && now.batteryDate != "-" && last.batteryDate != now.batteryDate)
-                add("Tanggal baterai berubah dari ${last.batteryDate} menjadi ${now.batteryDate}: baterai sudah diganti sejak scan terakhir.")
+                add(t("Battery date changed from ${last.batteryDate} to ${now.batteryDate}: the battery was replaced since the last scan.", "Tanggal baterai berubah dari ${last.batteryDate} menjadi ${now.batteryDate}: baterai sudah diganti sejak scan terakhir."))
             val h0 = last.batteryHealth.toIntOrNull(); val h1 = now.batteryHealth.toIntOrNull()
-            if (h0 != null && h1 != null && h1 > h0 + 5) add("Kesehatan baterai naik dari $h0% ke $h1%. Biasanya berarti baterai diganti.")
-            if (last.verdict != now.verdict) add("Hasil berubah dari \"${last.verdict}\" menjadi \"${now.verdict}\".")
+            if (h0 != null && h1 != null && h1 > h0 + 5)
+                add(t("Battery health rose from $h0% to $h1%. Usually means the battery was replaced.", "Kesehatan baterai naik dari $h0% ke $h1%. Biasanya berarti baterai diganti."))
+            if (last.verdict != now.verdict)
+                add(t("Verdict changed from \"${last.verdict}\" to \"${now.verdict}\".", "Hasil berubah dari \"${last.verdict}\" menjadi \"${now.verdict}\"."))
         }
     }
 }

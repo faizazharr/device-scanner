@@ -1,8 +1,12 @@
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SecurityTest {
+    @BeforeTest fun useIndonesian() { I18n.current = Lang.ID }
+    @AfterTest fun restoreEnglish() { I18n.current = Lang.EN }
     private fun scan(raw: Map<String, String>, props: Map<String, String> = emptyMap()) = ScanResult(emptyMap(), props, emptyMap(), raw, null)
     private fun check(r: ScanResult, name: String) = Security.checks(r).first { it.name == name }
 

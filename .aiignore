@@ -37,6 +37,7 @@ service-account*.json
 *.log
 *.hprof
 Laporan-*.html
+Report-*.html
 *.pdf
 history/
 scan-results/

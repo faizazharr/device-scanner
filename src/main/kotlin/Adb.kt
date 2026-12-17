@@ -7,13 +7,13 @@ import java.net.Socket
 data class DeviceEntry(val serial: String, val state: String) {
     val ready get() = state == "device"
     val stateLabel get() = when (state) {
-        "device" -> "Siap (USB debugging diizinkan)"
-        "unauthorized" -> "Belum diizinkan: ketuk 'Izinkan' di HP"
-        "offline" -> "Offline: cabut-colok kabel"
-        "no permissions" -> "Komputer belum diberi izin USB: coba kabel atau port lain"
-        "recovery", "sideload" -> "HP sedang di mode recovery: nyalakan ulang HP secara normal"
-        "authorizing", "connecting" -> "Sedang menghubungkan..."
-        else -> "Status tidak dikenal ($state): cabut-colok kabel"
+        "device" -> t("Ready (USB debugging authorized)", "Siap (USB debugging diizinkan)")
+        "unauthorized" -> t("Not authorized: tap 'Allow' on the phone", "Belum diizinkan: ketuk 'Izinkan' di HP")
+        "offline" -> t("Offline: unplug and reconnect the cable", "Offline: cabut-colok kabel")
+        "no permissions" -> t("Computer lacks USB permission: try another cable or port", "Komputer belum diberi izin USB: coba kabel atau port lain")
+        "recovery", "sideload" -> t("Phone is in recovery mode: reboot normally", "HP sedang di mode recovery: nyalakan ulang HP secara normal")
+        "authorizing", "connecting" -> t("Connecting...", "Sedang menghubungkan...")
+        else -> t("Unknown state ($state): unplug and reconnect the cable", "Status tidak dikenal ($state): cabut-colok kabel")
     }
 }
 
@@ -154,23 +154,45 @@ object Adb {
     )
 
     /** Plain-language name of each probe, shown while scanning. */
-    private val probeLabels = mapOf(
-        "camera" to "Memeriksa kamera", "sensors" to "Memeriksa sensor", "display" to "Memeriksa layar",
-        "fingerprint" to "Memeriksa sidik jari", "diskstats" to "Memeriksa penyimpanan", "meminfo" to "Memeriksa RAM",
-        "wifi" to "Memeriksa Wi-Fi", "bluetooth" to "Memeriksa Bluetooth", "telephony" to "Memeriksa sinyal & SIM",
-        "device_policy" to "Memeriksa kunci & pengelola", "owners" to "Memeriksa pemilik perangkat",
-        "roles" to "Memeriksa peran perangkat cicilan", "users" to "Memeriksa pembatasan sistem",
-        "supervision" to "Memeriksa pengawasan sistem", "knoxguard" to "Memeriksa riwayat Knox Guard",
-        "knox_restrict" to "Memeriksa pembatasan Knox", "knox_custom" to "Memeriksa mode kiosk Knox",
-        "lock_settings" to "Memeriksa DNS & pengaturan kunci", "net_online" to "Memeriksa koneksi internet",
-        "accounts" to "Memeriksa akun pemilik", "packages" to "Memeriksa aplikasi",
-        "packages_all" to "Memeriksa aplikasi sistem tersembunyi", "packages_disabled" to "Memeriksa aplikasi nonaktif",
-        "features" to "Memeriksa fitur hardware",
-        "a11y" to "Memeriksa izin aksesibilitas", "notif_listeners" to "Memeriksa pembaca notifikasi", "proxy" to "Memeriksa proxy",
-        "installers" to "Memeriksa asal aplikasi", "launcher" to "Mencari aplikasi tersembunyi", "overlay" to "Memeriksa izin tampil di atas aplikasi",
-        "unknown_sources" to "Memeriksa izin pasang aplikasi", "vpn" to "Memeriksa VPN", "su" to "Memeriksa akses root",
-        "battprops" to "Membaca data baterai resmi Android", "tradein" to "Memeriksa Trade-in Mode", "batterystats" to "Memeriksa kapasitas baterai",
-    )
+    private fun probeLabel(key: String) = when (key) {
+        "camera" -> t("Checking cameras", "Memeriksa kamera")
+        "sensors" -> t("Checking sensors", "Memeriksa sensor")
+        "display" -> t("Checking display", "Memeriksa layar")
+        "fingerprint" -> t("Checking fingerprint sensor", "Memeriksa sidik jari")
+        "diskstats" -> t("Checking storage", "Memeriksa penyimpanan")
+        "meminfo" -> t("Checking RAM", "Memeriksa RAM")
+        "wifi" -> t("Checking Wi-Fi", "Memeriksa Wi-Fi")
+        "bluetooth" -> t("Checking Bluetooth", "Memeriksa Bluetooth")
+        "telephony" -> t("Checking signal & SIM", "Memeriksa sinyal & SIM")
+        "device_policy" -> t("Checking locks & device policy", "Memeriksa kunci & pengelola")
+        "owners" -> t("Checking device owners", "Memeriksa pemilik perangkat")
+        "roles" -> t("Checking financed device roles", "Memeriksa peran perangkat cicilan")
+        "users" -> t("Checking system restrictions", "Memeriksa pembatasan sistem")
+        "supervision" -> t("Checking system supervision", "Memeriksa pengawasan sistem")
+        "knoxguard" -> t("Checking Knox Guard history", "Memeriksa riwayat Knox Guard")
+        "knox_restrict" -> t("Checking Knox restrictions", "Memeriksa pembatasan Knox")
+        "knox_custom" -> t("Checking Knox kiosk mode", "Memeriksa mode kiosk Knox")
+        "lock_settings" -> t("Checking DNS & lock settings", "Memeriksa DNS & pengaturan kunci")
+        "net_online" -> t("Checking internet connectivity", "Memeriksa koneksi internet")
+        "accounts" -> t("Checking owner accounts", "Memeriksa akun pemilik")
+        "packages" -> t("Checking installed apps", "Memeriksa aplikasi")
+        "packages_all" -> t("Checking hidden system apps", "Memeriksa aplikasi sistem tersembunyi")
+        "packages_disabled" -> t("Checking disabled apps", "Memeriksa aplikasi nonaktif")
+        "features" -> t("Checking hardware features", "Memeriksa fitur hardware")
+        "a11y" -> t("Checking accessibility services", "Memeriksa izin aksesibilitas")
+        "notif_listeners" -> t("Checking notification listeners", "Memeriksa pembaca notifikasi")
+        "proxy" -> t("Checking proxy settings", "Memeriksa proxy")
+        "installers" -> t("Checking app sources", "Memeriksa asal aplikasi")
+        "launcher" -> t("Looking for hidden apps", "Mencari aplikasi tersembunyi")
+        "overlay" -> t("Checking overlay permissions", "Memeriksa izin tampil di atas aplikasi")
+        "unknown_sources" -> t("Checking unknown-app install permissions", "Memeriksa izin pasang aplikasi")
+        "vpn" -> t("Checking VPN", "Memeriksa VPN")
+        "su" -> t("Checking root access", "Memeriksa akses root")
+        "battprops" -> t("Reading official Android battery data", "Membaca data baterai resmi Android")
+        "tradein" -> t("Checking Trade-in Mode", "Memeriksa Trade-in Mode")
+        "batterystats" -> t("Checking battery capacity", "Memeriksa kapasitas baterai")
+        else -> t("Reading device data", "Membaca data perangkat")
+    }
 
     /** Total progress steps: getprop + battery + every probe. */
     val totalSteps get() = 2 + probes.size
@@ -184,15 +206,15 @@ object Adb {
         val dadb = AdbServer.createDadb(deviceQuery = "host:transport:$serial", connectTimeout = 5_000, socketTimeout = 30_000)
         return dadb.use { d ->
             Log.d("[$serial] scan mulai")
-            onStep(1, "Membaca identitas HP")
+            onStep(1, t("Reading phone identity", "Membaca identitas HP"))
             val props = parseGetprop(sh(d, "getprop"))
-            check(props.isNotEmpty()) { "getprop kosong" }
+            check(props.isNotEmpty()) { t("getprop is empty", "getprop kosong") }
             val identity = identityProps.mapValues { (_, key) -> props[key].orEmpty().ifBlank { "-" } }
-            onStep(2, "Memeriksa baterai")
+            onStep(2, t("Checking battery", "Memeriksa baterai"))
             val battery = parseKeyValues(sh(d, "dumpsys battery"))
             var step = 2
             val raw = probes.mapValues { (key, cmd) ->
-                onStep(++step, probeLabels[key] ?: "Membaca data perangkat")
+                onStep(++step, probeLabel(key))
                 try { sh(d, cmd) } catch (e: Exception) {
                     // Connection-level failures mean the phone is gone: stop the whole scan.
                     if (e is java.io.IOException) throw e
@@ -220,18 +242,26 @@ object Adb {
         val m = (e.message ?: e.toString()).lowercase()
         return when {
             e is AdbMissing ->
-                "ADB belum terpasang di komputer ini" to "Device Scanner butuh program ADB untuk berbicara dengan HP. Pasang lewat Terminal: brew install android-platform-tools, lalu klik Coba lagi."
+                t("ADB is not installed on this computer", "ADB belum terpasang di komputer ini") to
+                    t("Device Scanner needs ADB to talk to your phone. Install via Terminal: brew install android-platform-tools, then click Try again.", "Device Scanner butuh program ADB untuk berbicara dengan HP. Pasang lewat Terminal: brew install android-platform-tools, lalu klik Coba lagi.")
             e is java.net.SocketTimeoutException || "timed out" in m || "timeout" in m ->
-                "HP tidak merespons" to "Scan terlalu lama. Buka kunci layar HP, pastikan kabel terpasang kuat, lalu coba lagi."
+                t("Phone did not respond", "HP tidak merespons") to
+                    t("The scan took too long. Unlock the phone screen, make sure the cable is firmly connected, then try again.", "Scan terlalu lama. Buka kunci layar HP, pastikan kabel terpasang kuat, lalu coba lagi.")
             "unauthorized" in m ->
-                "HP belum mengizinkan komputer ini" to "Buka kunci layar HP dan ketuk Izinkan pada pesan \"Allow USB debugging\"."
+                t("Phone has not authorized this computer", "HP belum mengizinkan komputer ini") to
+                    t("Unlock the phone screen and tap Allow on the \"Allow USB debugging\" prompt.", "Buka kunci layar HP dan ketuk Izinkan pada pesan \"Allow USB debugging\".")
             "offline" in m ->
-                "Koneksi ke HP terputus" to "Cabut lalu colok lagi kabel USB, kemudian coba lagi."
+                t("Connection to phone lost", "Koneksi ke HP terputus") to
+                    t("Unplug and reconnect the USB cable, then try again.", "Cabut lalu colok lagi kabel USB, kemudian coba lagi.")
             "not found" in m || "closed" in m || "broken pipe" in m || "connection reset" in m || e is java.io.EOFException ->
-                "HP terlepas saat scan" to "Kabel tercabut atau longgar. Colok kembali dan coba lagi."
+                t("Phone disconnected during scan", "HP terlepas saat scan") to
+                    t("The cable was unplugged or loose. Reconnect it and try again.", "Kabel tercabut atau longgar. Colok kembali dan coba lagi.")
             e is java.net.ConnectException || "connection refused" in m ->
-                "Program ADB tidak berjalan" to "Komputer belum bisa berbicara dengan HP. Pastikan Android platform-tools terpasang (lihat README), lalu coba lagi."
-            else -> "Scan gagal" to "Terjadi kesalahan saat membaca HP. Coba lagi. Jika masih gagal, cabut-colok kabel dan restart HP."
+                t("ADB server is not running", "Program ADB tidak berjalan") to
+                    t("The computer cannot talk to the phone yet. Make sure Android platform-tools is installed (see README), then try again.", "Komputer belum bisa berbicara dengan HP. Pastikan Android platform-tools terpasang (lihat README), lalu coba lagi.")
+            else ->
+                t("Scan failed", "Scan gagal") to
+                    t("An error occurred while reading the phone. Try again. If it keeps failing, reconnect the cable and restart the phone.", "Terjadi kesalahan saat membaca HP. Coba lagi. Jika masih gagal, cabut-colok kabel dan restart HP.")
         }
     }
 

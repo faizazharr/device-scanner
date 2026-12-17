@@ -14,13 +14,14 @@
   <img src="https://img.shields.io/badge/Language-Kotlin%202.4%20%2F%20Compose%20Desktop-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin">
   <img src="https://img.shields.io/badge/Android-No%20Root%20(ADB%20Read--Only)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android ADB">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/UI-EN%20%7C%20ID-0A66C2?style=flat-square" alt="UI Languages: English and Indonesian">
   <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20(Zero%20Telemetry)-success?style=flat-square" alt="Zero Telemetry">
   <a href="https://github.com/faizazharr/device-scanner/actions/workflows/ci.yml"><img src="https://github.com/faizazharr/device-scanner/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
   <a href="https://saweria.co/izarakuro"><img src="https://img.shields.io/badge/Support-Saweria-orange?style=flat-square&logo=coffeescript&logoColor=white" alt="Support on Saweria"></a>
   <a href="https://ko-fi.com/izarakuro"><img src="https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=flat-square&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
-> **Note on UI Language:** The desktop application UI and exported technician reports are currently in **Bahasa Indonesia** (built with Indonesian secondhand-phone buyers and repair shops in mind, including `XID` region checks and Kemenperin IMEI reminders). Indonesian installation guide: [**`DOWNLOAD.md`**](DOWNLOAD.md).
+> **Languages:** Supports **English (default)** and **Bahasa Indonesia** with an instant **`EN | ID`** toggle in the sidebar (saved automatically across launches, including exported HTML reports). Installation guide (EN & ID): [**`DOWNLOAD.md`**](DOWNLOAD.md).
 
 ---
 
@@ -32,7 +33,7 @@
 > - **100% Local Processing**: All 50 ADB probes (52 scan steps) run strictly over your local USB connection (`localhost:5037`) in local memory.
 > - **Strictly Read-Only & No Root**: Device Scanner never installs APKs, changes settings, removes apps, or modifies anything on the inspected phone.
 > - **On-Device PII Redaction**: Account names/emails (`dumpsys account`) and user display names (`dumpsys user`) are redacted directly on the phone before leaving ADB.
-> - **Zero Telemetry & No Cloud Backend**: No tracking SDKs, no remote servers. Reports are exported only when you click **Simpan laporan** (`~/Documents/Device Scanner/`), and per-device scan history is stored locally (`~/Library/Application Support/Device Scanner/history/`).
+> - **Zero Telemetry & No Cloud Backend**: No tracking SDKs, no remote servers. Reports are exported only when you click **Save report** / **Simpan laporan** (`~/Documents/Device Scanner/`), and per-device scan history is stored locally (`~/Library/Application Support/Device Scanner/history/`).
 
 See [**`SECURITY.md`**](SECURITY.md) for the full privacy and vulnerability-disclosure policy.
 
@@ -40,7 +41,7 @@ See [**`SECURITY.md`**](SECURITY.md) for the full privacy and vulnerability-disc
 
 ## ✨ Key Features
 
-Every check is color-coded (green = normal, amber = attention, red = problem, gray = not checked / unavailable), explained in plain language with expandable technical details, and tagged with a confidence level: **Pasti** (certain), **Indikasi kuat** (strong indication), or **Indikasi lemah** (weak indication).
+Every check is color-coded (green = normal, amber = attention, red = problem, gray = not checked / unavailable), explained in plain language with expandable technical details, and tagged with a confidence level: **Certain** (*Pasti*), **Strong indication** (*Indikasi kuat*), or **Weak indication** (*Indikasi lemah*).
 
 ### 1. 🔒 Financial Block, MDM & Anti-Bypass Inspection ([`FinancialLock.kt`](src/main/kotlin/FinancialLock.kt))
 Designed to help buyers catch financed/leased phones **and** common bypass tricks before paying:
@@ -73,7 +74,7 @@ Designed to help buyers catch financed/leased phones **and** common bypass trick
 
 ### 4. 📄 Screening Report & Printable HTML Export
 - **3 Tabs**: *Laporan screening* (verdict, coverage %, originality table, fingerprint test, scan history, usage history, financial & security cards, recommendations, interactive manual checklist), *Ringkasan kondisi*, and *Detail perangkat* (8 quick spec tiles + expandable 8-section technical inventory).
-- **One-Click HTML Export**: generates a self-contained, HTML-escaped report with an embedded logo in `~/Documents/Device Scanner/` and opens it in your browser (`Cmd+P` to save as PDF).
+- **One-Click HTML Export**: generates a self-contained, HTML-escaped report (`Report-*.html` in English, `Laporan-*.html` in Indonesian) with an embedded logo in `~/Documents/Device Scanner/` and opens it in your browser (`Cmd+P` to save as PDF).
 
 ---
 
@@ -93,7 +94,7 @@ Without root or remote server access, **no USB/ADB tool can guarantee**:
 ## 🚀 Installation & Running
 
 ### Option 1: macOS `.dmg` Installer (Recommended)
-Follow the Indonesian step-by-step guide in [**`DOWNLOAD.md`**](DOWNLOAD.md), or:
+Follow the bilingual step-by-step guide in [**`DOWNLOAD.md`**](DOWNLOAD.md), or:
 1. Install ADB: `brew install android-platform-tools`
 2. Download the latest `.dmg` from [**GitHub Releases**](../../releases) and drag **Device Scanner.app** into **Applications**.
 3. On first launch (unsigned build), right-click → **Open**, or run:
@@ -126,7 +127,7 @@ cd device-scanner
 1. **Settings > About phone > Software information** → tap **Build number** 7 times.
 2. **Settings > Developer options** → enable **USB debugging**.
 3. Connect with a **data-capable USB cable**, unlock the screen, and tap **Allow** on *"Allow USB debugging?"*.
-4. Click **Scan sekarang** in Device Scanner. *(Turn USB debugging back off once finished.)*
+4. Click **Scan now** in Device Scanner. *(Turn USB debugging back off once finished.)*
 
 ---
 
@@ -134,7 +135,7 @@ cd device-scanner
 
 | Document | Purpose |
 |---|---|
-| [**`DOWNLOAD.md`**](DOWNLOAD.md) | Panduan instalasi `.dmg` & USB debugging (Bahasa Indonesia) |
+| [**`DOWNLOAD.md`**](DOWNLOAD.md) | `.dmg` installation & USB debugging guide (English & Bahasa Indonesia) |
 | [**`ARCHITECTURE.md`**](ARCHITECTURE.md) | Tech stack, module layout, data flow, ADB discovery & confidence design |
 | [**`CONTRIBUTING.md`**](CONTRIBUTING.md) | Read-only rules, privacy agreement, testing & PR workflow |
 | [**`SECURITY.md`**](SECURITY.md) | Privacy mandate, ethical-use scope & vulnerability reporting |

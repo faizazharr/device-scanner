@@ -12,11 +12,18 @@ data class ModelSpec(
 )
 
 /** How a feature compares with the official spec. */
-enum class FeatureState(val label: String) {
-    ADA("Ada"),
-    TIDAK_DISEDIAKAN("Tidak tersedia di model ini"),
-    HILANG("Seharusnya ada, tidak terdeteksi"),
-    TIDAK_TERDETEKSI("Tidak terdeteksi"),
+enum class FeatureState {
+    ADA,
+    TIDAK_DISEDIAKAN,
+    HILANG,
+    TIDAK_TERDETEKSI;
+
+    val label: String get() = when (this) {
+        ADA -> t("Present", "Ada")
+        TIDAK_DISEDIAKAN -> t("Not available on this model", "Tidak tersedia di model ini")
+        HILANG -> t("Expected, not detected", "Seharusnya ada, tidak terdeteksi")
+        TIDAK_TERDETEKSI -> t("Not detected", "Tidak terdeteksi")
+    }
 }
 
 data class FeatureCheck(val label: String, val state: FeatureState, val note: String = "")
@@ -30,7 +37,14 @@ object ModelSpecs {
     const val FINGERPRINT = "android.hardware.fingerprint"
     const val OIS = "ois"
 
-    val labels = linkedMapOf(SPEN to "S Pen", NFC to "NFC", UWB to "UWB (Ultra Wideband)", BAROMETER to "Barometer", FINGERPRINT to "Sidik jari", OIS to "Stabilizer kamera (OIS)")
+    val labels: Map<String, String> get() = linkedMapOf(
+        SPEN to "S Pen",
+        NFC to "NFC",
+        UWB to "UWB (Ultra Wideband)",
+        BAROMETER to t("Barometer", "Barometer"),
+        FINGERPRINT to t("Fingerprint", "Sidik jari"),
+        OIS to t("Camera stabilization (OIS)", "Stabilizer kamera (OIS)"),
+    )
 
     private fun f(spen: Has, nfc: Has, uwb: Has, baro: Has) = mapOf(SPEN to spen, NFC to nfc, UWB to uwb, BAROMETER to baro, FINGERPRINT to Has.YES, OIS to Has.YES)
 
@@ -56,24 +70,24 @@ object ModelSpecs {
      */
     fun compare(spec: ModelSpec?, present: Set<String>, checkable: Set<String> = labels.keys): List<FeatureCheck> = labels.map { (key, label) ->
         val has = key in present
-        if (key !in checkable) return@map FeatureCheck(label, FeatureState.TIDAK_TERDETEKSI, "Data tidak terbaca saat scan. Scan ulang.")
+        if (key !in checkable) return@map FeatureCheck(label, FeatureState.TIDAK_TERDETEKSI, t("Data could not be read during scan. Scan again.", "Data tidak terbaca saat scan. Scan ulang."))
         when (spec?.features?.get(key)) {
-            null -> FeatureCheck(label, if (has) FeatureState.ADA else FeatureState.TIDAK_TERDETEKSI, if (has) "" else "Spesifikasi resmi model ini belum ada di basis data.")
+            null -> FeatureCheck(label, if (has) FeatureState.ADA else FeatureState.TIDAK_TERDETEKSI, if (has) "" else t("Official specs for this model are not in the database yet.", "Spesifikasi resmi model ini belum ada di basis data."))
             Has.YES -> when {
                 has -> FeatureCheck(label, FeatureState.ADA)
                 // Samsung's S Pen flag name is not verified on a real Ultra yet: never call it missing from its absence.
-                key in unverified -> FeatureCheck(label, FeatureState.TIDAK_TERDETEKSI, "Model ini punya $label, tapi belum bisa dicek otomatis. Cek manual: cabut pen dari bodi dan coba menulis.")
-                else -> FeatureCheck(label, FeatureState.HILANG, "Model ini seharusnya punya $label. Bisa rusak, dimatikan, atau komponennya diganti.")
+                key in unverified -> FeatureCheck(label, FeatureState.TIDAK_TERDETEKSI, t("This model has $label, but it cannot be checked automatically yet. Check manually: pull the pen out and try writing.", "Model ini punya $label, tapi belum bisa dicek otomatis. Cek manual: cabut pen dari bodi dan coba menulis."))
+                else -> FeatureCheck(label, FeatureState.HILANG, t("This model should have $label. It may be damaged, disabled, or replaced.", "Model ini seharusnya punya $label. Bisa rusak, dimatikan, atau komponennya diganti."))
             }
-            Has.NO -> if (has) FeatureCheck(label, FeatureState.ADA) else FeatureCheck(label, FeatureState.TIDAK_DISEDIAKAN, "Memang tidak disediakan Samsung di model ini. Normal.")
-            Has.MARKET -> if (has) FeatureCheck(label, FeatureState.ADA) else FeatureCheck(label, FeatureState.TIDAK_DISEDIAKAN, "Tidak disediakan di versi negara ini. Normal.")
+            Has.NO -> if (has) FeatureCheck(label, FeatureState.ADA) else FeatureCheck(label, FeatureState.TIDAK_DISEDIAKAN, t("Not included by Samsung on this model. Normal.", "Memang tidak disediakan Samsung di model ini. Normal."))
+            Has.MARKET -> if (has) FeatureCheck(label, FeatureState.ADA) else FeatureCheck(label, FeatureState.TIDAK_DISEDIAKAN, t("Not included in this region's variant. Normal.", "Tidak disediakan di versi negara ini. Normal."))
         }
     }
 
     /** Detected feature keys for [compare]: pm features plus OIS on the first back camera. */
     fun present(r: ScanResult): Set<String> {
         val pm = r.raw["features"].orEmpty().lines().map { it.removePrefix("feature:").substringBefore("=").trim() }.toSet()
-        val ois = DeviceInfo.cameras(r.raw["camera"].orEmpty()).firstOrNull { it.facing == "Belakang" }?.ois == true
+        val ois = DeviceInfo.cameras(r.raw["camera"].orEmpty()).firstOrNull { !it.isFront }?.ois == true
         // Air Command ships only on S Pen phones; a second signal next to the feature flag.
         val spen = "package:com.samsung.android.service.aircommand" in r.raw["packages"].orEmpty()
         return pm + listOfNotNull(OIS.takeIf { ois }, SPEN.takeIf { spen })

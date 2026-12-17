@@ -1,3 +1,5 @@
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -32,6 +34,8 @@ class AdbParseTest {
 }
 
 class ComponentsTest {
+    @BeforeTest fun useIndonesian() { I18n.current = Lang.ID }
+    @AfterTest fun restoreEnglish() { I18n.current = Lang.EN }
     private fun scan(
         props: Map<String, String> = mapOf("ril.rfcal_date" to "2022.01.27", "ro.boot.warranty_bit" to "0", "ro.build.version.security_patch" to "2025-09-01"),
         battery: Map<String, String> = mapOf("health" to "2", "mSavedBatteryAsoc" to "80", "LLB CAL" to "20220127"),

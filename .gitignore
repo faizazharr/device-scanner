@@ -65,6 +65,7 @@ dumps/
 
 # Device scan outputs & privacy-sensitive captures (never commit real user/device data)
 Laporan-*.html
+Report-*.html
 *.pdf
 history/
 scan-results/

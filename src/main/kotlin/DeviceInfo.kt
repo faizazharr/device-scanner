@@ -8,7 +8,9 @@ data class Camera(
     /** Full sensor resolution for high-res sensors (e.g. 200 MP), which shoot binned photos by default. */
     val maxMegapixels: Double? = null,
     val role: String = "",
-)
+) {
+    val isFront: Boolean get() = facing.equals("Front", true) || facing.equals("Depan", true)
+}
 
 data class Feature(val label: String, val present: Boolean)
 
@@ -23,35 +25,35 @@ object DeviceInfo {
         val board = Components.boardDate(p)
 
         val oneUi = p["ro.build.version.oneui"]?.toIntOrNull()?.let { "${it / 10000}.${it / 100 % 100}" }
-        val identity = InfoSection("Identitas", "🪪", listOf(
-            InfoRow("Model", "${prop("ro.product.manufacturer")} ${prop("ro.product.model")}", "Nama resmi tipe HP."),
-            InfoRow("Kode produk", prop("ril.product_code"), "Kode lengkap model, warna, dan negara tujuan penjualan."),
-            InfoRow("Nomor seri", prop("ro.serialno"), "Sama dengan yang tertera di dus dan Settings > About phone."),
-            InfoRow("Region (CSC)", prop("ro.csc.sales_code"), "XID = resmi Indonesia. Kode lain berarti HP dari luar negeri."),
-            InfoRow("Tanggal produksi", board?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: "-", "Tanggal mesin HP selesai dirakit di pabrik."),
-            InfoRow("IMEI", "Tidak bisa dibaca lewat kabel", "Cek dengan menekan *#06# di HP, cocokkan dengan dus."),
+        val identity = InfoSection(t("Identity", "Identitas"), "🪪", listOf(
+            InfoRow("Model", "${prop("ro.product.manufacturer")} ${prop("ro.product.model")}", t("Official device model name.", "Nama resmi tipe HP.")),
+            InfoRow(t("Product code", "Kode produk"), prop("ril.product_code"), t("Full code indicating model, color, and target region.", "Kode lengkap model, warna, dan negara tujuan penjualan.")),
+            InfoRow(t("Serial number", "Nomor seri"), prop("ro.serialno"), t("Should match the box and Settings > About phone.", "Sama dengan yang tertera di dus dan Settings > About phone.")),
+            InfoRow("Region (CSC)", prop("ro.csc.sales_code"), t("XID = official Indonesia. Other codes indicate imported units.", "XID = resmi Indonesia. Kode lain berarti HP dari luar negeri.")),
+            InfoRow(t("Manufacture date", "Tanggal produksi"), board?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: "-", t("Date the mainboard finished factory calibration.", "Tanggal mesin HP selesai dirakit di pabrik.")),
+            InfoRow("IMEI", t("Cannot be read over USB", "Tidak bisa dibaca lewat kabel"), t("Dial *#06# on the phone and match it with the box.", "Cek dengan menekan *#06# di HP, cocokkan dengan dus.")),
         ))
 
         val patch = prop("ro.build.version.security_patch")
-        val software = InfoSection("Sistem operasi", "⚙️", listOf(
-            InfoRow("Android", "${prop("ro.build.version.release")} (SDK ${prop("ro.build.version.sdk")})", "Versi sistem Android."),
-            InfoRow("One UI", oneUi ?: "-", "Versi tampilan khusus Samsung."),
-            InfoRow("Firmware", prop("ro.build.PDA"), "Versi software resmi dari Samsung."),
-            InfoRow("Patch keamanan", patch, "Makin baru makin aman dari virus dan pembobolan."),
-            InfoRow("Android awal", "SDK ${prop("ro.product.first_api_level")}", "Versi Android saat HP pertama dijual."),
-            InfoRow("Trade-in Mode", if (TradeIn.parse(raw["tradein"].orEmpty()) != null) "Tersedia" else "Tidak tersedia", "Mode cek HP bekas resmi Android 16. Memberi data baterai, umur penyimpanan, dan status FRP."),
-            InfoRow("Data baterai resmi", if (BatteryProps.from(r).anyAvailable) "Tersedia" else "Tidak disediakan", "Data kesehatan baterai resmi Android 14+. Tergantung dukungan model."),
-            InfoRow("Lama menyala", raw["uptime"]?.trim()?.split(" ")?.firstOrNull()?.toDoubleOrNull()?.let { uptime(it.toLong()) } ?: "-", "Waktu sejak HP terakhir dinyalakan ulang."),
+        val software = InfoSection(t("Operating system", "Sistem operasi"), "⚙️", listOf(
+            InfoRow("Android", "${prop("ro.build.version.release")} (SDK ${prop("ro.build.version.sdk")})", t("Android OS version.", "Versi sistem Android.")),
+            InfoRow("One UI", oneUi ?: "-", t("Samsung One UI version.", "Versi tampilan khusus Samsung.")),
+            InfoRow("Firmware", prop("ro.build.PDA"), t("Official firmware build version.", "Versi software resmi dari Samsung.")),
+            InfoRow(t("Security patch", "Patch keamanan"), patch, t("Newer patches offer better protection against exploits.", "Makin baru makin aman dari virus dan pembobolan.")),
+            InfoRow(t("Initial Android", "Android awal"), "SDK ${prop("ro.product.first_api_level")}", t("Android version shipped when first released.", "Versi Android saat HP pertama dijual.")),
+            InfoRow("Trade-in Mode", if (TradeIn.parse(raw["tradein"].orEmpty()) != null) t("Available", "Tersedia") else t("Unavailable", "Tidak tersedia"), t("Official Android 16 trade-in check providing battery, storage life, and FRP status.", "Mode cek HP bekas resmi Android 16. Memberi data baterai, umur penyimpanan, dan status FRP.")),
+            InfoRow(t("Official battery data", "Data baterai resmi"), if (BatteryProps.from(r).anyAvailable) t("Available", "Tersedia") else t("Not provided", "Tidak disediakan"), t("Official Android 14+ battery health API. Depends on model support.", "Data kesehatan baterai resmi Android 14+. Tergantung dukungan model.")),
+            InfoRow(t("Uptime", "Lama menyala"), raw["uptime"]?.trim()?.split(" ")?.firstOrNull()?.toDoubleOrNull()?.let { uptime(it.toLong()) } ?: "-", t("Time since the phone was last restarted.", "Waktu sejak HP terakhir dinyalakan ulang.")),
         ))
 
         val knox = p["ro.boot.warranty_bit"]
         val vb = p["ro.boot.verifiedbootstate"]
-        val security = InfoSection("Keamanan", "🛡", listOf(
-            InfoRow("Knox", when (knox) { "0" -> "Utuh (0)"; "1" -> "Rusak (1)"; else -> "-" }, "Utuh berarti HP belum pernah di-root atau dipasang software tidak resmi."),
-            InfoRow("Verified boot", when (vb) { "green" -> "Hijau (asli)"; "orange" -> "Oranye (terbuka)"; "yellow" -> "Kuning"; "red" -> "Merah"; else -> "-" }, "Hijau berarti sistem yang berjalan asli dari Samsung."),
-            InfoRow("Bootloader", if (p["ro.boot.flash.locked"] == "1" || p["ro.boot.vbmeta.device_state"] == "locked") "Terkunci" else "Terbuka", "Terkunci itu normal dan aman."),
-            InfoRow("Enkripsi", if (p["ro.crypto.state"] == "encrypted") "Aktif (${prop("ro.crypto.type")})" else "Tidak aktif", "Data di HP diacak sehingga tidak bisa dibaca orang lain jika HP hilang."),
-            InfoRow("Versi Knox", prop("ro.config.knox"), "Versi sistem keamanan Samsung."),
+        val security = InfoSection(t("Security", "Keamanan"), "🛡", listOf(
+            InfoRow("Knox", when (knox) { "0" -> t("Intact (0)", "Utuh (0)"); "1" -> t("Tripped (1)", "Rusak (1)"); else -> "-" }, t("Intact means the phone has never been rooted or flashed with unofficial software.", "Utuh berarti HP belum pernah di-root atau dipasang software tidak resmi.")),
+            InfoRow("Verified boot", when (vb) { "green" -> t("Green (official)", "Hijau (asli)"); "orange" -> t("Orange (unlocked)", "Oranye (terbuka)"); "yellow" -> t("Yellow", "Kuning"); "red" -> t("Red", "Merah"); else -> "-" }, t("Green means the running system is signed and official.", "Hijau berarti sistem yang berjalan asli dari Samsung.")),
+            InfoRow("Bootloader", if (p["ro.boot.flash.locked"] == "1" || p["ro.boot.vbmeta.device_state"] == "locked") t("Locked", "Terkunci") else t("Unlocked", "Terbuka"), t("Locked is normal and secure.", "Terkunci itu normal dan aman.")),
+            InfoRow(t("Encryption", "Enkripsi"), if (p["ro.crypto.state"] == "encrypted") "${t("Active", "Aktif")} (${prop("ro.crypto.type")})" else t("Inactive", "Tidak aktif"), t("Scrambles data so others cannot read it if the phone is lost.", "Data di HP diacak sehingga tidak bisa dibaca orang lain jika HP hilang.")),
+            InfoRow(t("Knox version", "Versi Knox"), prop("ro.config.knox"), t("Samsung Knox security platform version.", "Versi sistem keamanan Samsung.")),
         ))
 
         val cores = raw["cpus"]?.trim()?.substringAfter("-")?.toIntOrNull()?.plus(1)
@@ -60,53 +62,53 @@ object DeviceInfo {
         val mem = Regex("(\\w+):\\s+(\\d+) kB").findAll(raw["meminfo"].orEmpty()).associate { it.groupValues[1] to it.groupValues[2].toLong() }
         val ramTotal = mem["MemTotal"]?.let { Math.ceil(it / 1048576.0).toInt() }
         val ramFree = mem["MemAvailable"]?.let { "%.1f GB".format(it / 1048576.0) }
-        val performance = InfoSection("Prosesor & memori", "🧠", listOf(
-            InfoRow("Chipset", "${prop("ro.soc.manufacturer")} ${prop("ro.soc.model")} (${prop("ro.board.platform")})", "Otak utama HP."),
-            InfoRow("Inti prosesor", cores?.let { "$it core" } ?: "-", "Makin banyak makin lancar menjalankan banyak aplikasi."),
-            InfoRow("Kecepatan maksimal", maxGhz ?: "-", "Kecepatan tertinggi prosesor."),
-            InfoRow("GPU", gpu.getOrNull(1) ?: "-", "Pengolah grafis untuk game dan video."),
-            InfoRow("RAM", ramTotal?.let { "$it GB (tersedia $ramFree)" } ?: "-", "Memori kerja. Menentukan berapa aplikasi bisa terbuka sekaligus."),
-            InfoRow("Arsitektur", prop("ro.product.cpu.abi"), "Jenis instruksi prosesor, 64-bit."),
+        val performance = InfoSection(t("Processor & memory", "Prosesor & memori"), "🧠", listOf(
+            InfoRow("Chipset", "${prop("ro.soc.manufacturer")} ${prop("ro.soc.model")} (${prop("ro.board.platform")})", t("Main processor.", "Otak utama HP.")),
+            InfoRow(t("CPU cores", "Inti prosesor"), cores?.let { "$it ${t("cores", "core")}" } ?: "-", t("More cores help handle multitasking smoothly.", "Makin banyak makin lancar menjalankan banyak aplikasi.")),
+            InfoRow(t("Max clock", "Kecepatan maksimal"), maxGhz ?: "-", t("Peak processor speed.", "Kecepatan tertinggi prosesor.")),
+            InfoRow("GPU", gpu.getOrNull(1) ?: "-", t("Graphics processor for games and video.", "Pengolah grafis untuk game dan video.")),
+            InfoRow("RAM", ramTotal?.let { "$it GB (${t("available", "tersedia")} $ramFree)" } ?: "-", t("Working memory for running apps.", "Memori kerja. Menentukan berapa aplikasi bisa terbuka sekaligus.")),
+            InfoRow(t("Architecture", "Arsitektur"), prop("ro.product.cpu.abi"), t("CPU instruction set architecture.", "Jenis instruksi prosesor, 64-bit.")),
         ))
 
         val display = raw["display"].orEmpty()
         val nits = Regex("mMaxLuminance=([\\d.]+)").find(display)?.groupValues?.get(1)?.toDoubleOrNull()?.toInt()
-        val screen = InfoSection("Layar", "📱", listOf(
-            InfoRow("Resolusi", Regex("Physical size: (\\S+)").find(raw["wmsize"].orEmpty())?.groupValues?.get(1) ?: "-", "Jumlah titik gambar. Makin besar makin tajam."),
-            InfoRow("Kerapatan", Regex("Physical density: (\\d+)").find(raw["density"].orEmpty())?.groupValues?.get(1)?.let { "$it dpi" } ?: "-", "Seberapa rapat titik gambar."),
-            InfoRow("Refresh rate", Components.maxRefreshRate(display)?.let { "hingga $it Hz" } ?: "-", "Makin tinggi makin halus saat scroll."),
-            InfoRow("Kecerahan HDR", nits?.let { "$it nits" } ?: "-", "Seberapa terang layar untuk video HDR."),
+        val screen = InfoSection(t("Display", "Layar"), "📱", listOf(
+            InfoRow(t("Resolution", "Resolusi"), Regex("Physical size: (\\S+)").find(raw["wmsize"].orEmpty())?.groupValues?.get(1) ?: "-", t("Total pixel dimensions.", "Jumlah titik gambar. Makin besar makin tajam.")),
+            InfoRow(t("Density", "Kerapatan"), Regex("Physical density: (\\d+)").find(raw["density"].orEmpty())?.groupValues?.get(1)?.let { "$it dpi" } ?: "-", t("Pixel density.", "Seberapa rapat titik gambar.")),
+            InfoRow("Refresh rate", Components.maxRefreshRate(display)?.let { "${t("up to", "hingga")} $it Hz" } ?: "-", t("Higher rates feel smoother when scrolling.", "Makin tinggi makin halus saat scroll.")),
+            InfoRow(t("HDR brightness", "Kecerahan HDR"), nits?.let { "$it nits" } ?: "-", t("Peak brightness for HDR video.", "Seberapa terang layar untuk video HDR.")),
         ))
 
         val b = r.battery
         val design = Regex("Estimated battery capacity: (\\d+)").find(raw["batterystats"].orEmpty())?.groupValues?.get(1)?.toInt()
-        val battery = InfoSection("Baterai", "🔋", listOf(
-            InfoRow("Kapasitas desain", design?.let { "$it mAh" } ?: "-", "Kapasitas baterai saat baru dari pabrik."),
-            InfoRow("Estimasi sekarang", r.estimatedCapacityMah?.let { "± $it mAh" } ?: "-", "Perkiraan isi penuh saat ini, dihitung dari data pengisian."),
-            InfoRow("Kesehatan (ASOC)", b["mSavedBatteryAsoc"]?.let { "$it%" } ?: "-", "Sisa kemampuan baterai dibanding saat baru. Di bawah 80% mulai cepat habis."),
-            InfoRow("Suhu tertinggi tercatat", b["mSavedBatteryMaxTemp"]?.toIntOrNull()?.let { "%.1f °C".format(it / 10.0) } ?: "-", "Di atas 60 °C bisa merusak baterai."),
-            InfoRow("Tanggal produksi baterai", Components.parseDate(b["LLB CAL"])?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: "-", "Harus dekat dengan tanggal produksi HP jika baterai belum pernah diganti."),
-            InfoRow("Sumber daya", when { b["AC powered"] == "true" -> "Charger"; b["USB powered"] == "true" -> "USB"; b["Wireless powered"] == "true" -> "Wireless"; else -> "Baterai" }, "Dari mana HP mendapat daya sekarang."),
-            InfoRow("Fast charging", if (b["Adaptive Fast Charging Settings"] == "true") "Aktif" else "Mati", "Pengisian cepat."),
-            InfoRow("Teknologi", b["technology"] ?: "-", "Jenis sel baterai."),
+        val battery = InfoSection(t("Battery", "Baterai"), "🔋", listOf(
+            InfoRow(t("Design capacity", "Kapasitas desain"), design?.let { "$it mAh" } ?: "-", t("Factory rated battery capacity.", "Kapasitas baterai saat baru dari pabrik.")),
+            InfoRow(t("Current estimate", "Estimasi sekarang"), r.estimatedCapacityMah?.let { "± $it mAh" } ?: "-", t("Rough full-charge estimate from charge counter.", "Perkiraan isi penuh saat ini, dihitung dari data pengisian.")),
+            InfoRow(t("Health (ASOC)", "Kesehatan (ASOC)"), b["mSavedBatteryAsoc"]?.let { "$it%" } ?: "-", t("Remaining capacity vs. new. Below 80% drains noticeably faster.", "Sisa kemampuan baterai dibanding saat baru. Di bawah 80% mulai cepat habis.")),
+            InfoRow(t("Peak temperature", "Suhu tertinggi tercatat"), b["mSavedBatteryMaxTemp"]?.toIntOrNull()?.let { "%.1f °C".format(it / 10.0) } ?: "-", t("Above 60 °C can degrade the battery.", "Di atas 60 °C bisa merusak baterai.")),
+            InfoRow(t("Battery date", "Tanggal produksi baterai"), Components.parseDate(b["LLB CAL"])?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: "-", t("Should be close to the phone manufacture date if original.", "Harus dekat dengan tanggal produksi HP jika baterai belum pernah diganti.")),
+            InfoRow(t("Power source", "Sumber daya"), when { b["AC powered"] == "true" -> "Charger"; b["USB powered"] == "true" -> "USB"; b["Wireless powered"] == "true" -> "Wireless"; else -> t("Battery", "Baterai") }, t("Current power input.", "Dari mana HP mendapat daya sekarang.")),
+            InfoRow("Fast charging", if (b["Adaptive Fast Charging Settings"] == "true") t("Enabled", "Aktif") else t("Off", "Mati"), t("Fast charging setting.", "Pengisian cepat.")),
+            InfoRow(t("Technology", "Teknologi"), b["technology"] ?: "-", t("Battery cell chemistry.", "Jenis sel baterai.")),
         ))
 
         val storageInfo = Regex("Data-Free: (\\d+)K / (\\d+)K total").find(raw["diskstats"].orEmpty())
         val sysFree = Regex("System-Free: (\\d+)K / (\\d+)K total").find(raw["diskstats"].orEmpty())
-        val storage = InfoSection("Penyimpanan", "💾", listOf(
-            InfoRow("Data pengguna", storageInfo?.let { "${it.groupValues[1].toLong() / 1048576} GB bebas dari ${it.groupValues[2].toLong() / 1048576} GB" } ?: "-", "Tempat foto, video, dan aplikasi."),
-            InfoRow("Sistem", sysFree?.let { "${it.groupValues[2].toLong() / 1048576} GB" } ?: "-", "Ruang untuk Android, terkunci dan selalu penuh. Normal."),
-            InfoRow("Kartu memori", if (p["ro.build.characteristics"]?.contains("nosdcard") == true) "Tidak didukung" else "Didukung", "Slot microSD."),
-            InfoRow("Aplikasi terpasang", raw["apps_user"]?.trim()?.let { "$it dari pengguna, ${raw["apps_all"]?.trim()} total" } ?: "-", "Aplikasi bawaan ikut dihitung di total."),
+        val storage = InfoSection(t("Storage", "Penyimpanan"), "💾", listOf(
+            InfoRow(t("User data", "Data pengguna"), storageInfo?.let { "${it.groupValues[1].toLong() / 1048576} GB ${t("free of", "bebas dari")} ${it.groupValues[2].toLong() / 1048576} GB" } ?: "-", t("Space for photos, videos, and apps.", "Tempat foto, video, dan aplikasi.")),
+            InfoRow(t("System", "Sistem"), sysFree?.let { "${it.groupValues[2].toLong() / 1048576} GB" } ?: "-", t("Partition reserved for Android (read-only, always full). Normal.", "Ruang untuk Android, terkunci dan selalu penuh. Normal.")),
+            InfoRow(t("Memory card", "Kartu memori"), if (p["ro.build.characteristics"]?.contains("nosdcard") == true) t("Not supported", "Tidak didukung") else t("Supported", "Didukung"), t("microSD slot.", "Slot microSD.")),
+            InfoRow(t("Installed apps", "Aplikasi terpasang"), raw["apps_user"]?.trim()?.let { "$it ${t("user", "dari pengguna")}, ${raw["apps_all"]?.trim()} total" } ?: "-", t("System apps are included in total.", "Aplikasi bawaan ikut dihitung di total.")),
         ))
 
         val wifiOn = raw["wifi"].orEmpty().contains("Wi-Fi is enabled")
-        val connectivity = InfoSection("Konektivitas", "📡", listOf(
-            InfoRow("Wi-Fi", if (wifiOn) "Menyala" else "Mati", "Internet tanpa kabel."),
-            InfoRow("Bluetooth", if (raw["bluetooth"]?.trim() == "1") "Menyala" else "Mati", "Untuk earphone, jam pintar, dan berbagi file."),
-            InfoRow("NFC", raw["nfc"]?.substringAfter("State:")?.trim()?.let { if (it == "on") "Menyala" else "Mati" } ?: "-", "Untuk tap kartu e-money dan bayar."),
-            InfoRow("Lokasi (GPS)", when (raw["location"]?.trim()) { "0" -> "Mati"; null, "" -> "-"; else -> "Menyala" }, "Untuk peta dan ojek online."),
-            InfoRow("Mode USB", raw["usb"]?.substringAfter("=")?.trim()?.ifBlank { null } ?: "-", "Fungsi kabel USB saat ini. MTP = transfer file."),
+        val connectivity = InfoSection(t("Connectivity", "Konektivitas"), "📡", listOf(
+            InfoRow("Wi-Fi", if (wifiOn) t("On", "Menyala") else t("Off", "Mati"), t("Wireless internet.", "Internet tanpa kabel.")),
+            InfoRow("Bluetooth", if (raw["bluetooth"]?.trim() == "1") t("On", "Menyala") else t("Off", "Mati"), t("For earbuds, watches, and file sharing.", "Untuk earphone, jam pintar, dan berbagi file.")),
+            InfoRow("NFC", raw["nfc"]?.substringAfter("State:")?.trim()?.let { if (it == "on") t("On", "Menyala") else t("Off", "Mati") } ?: "-", t("For tap-to-pay and transit cards.", "Untuk tap kartu e-money dan bayar.")),
+            InfoRow(t("Location (GPS)", "Lokasi (GPS)"), when (raw["location"]?.trim()) { "0" -> t("Off", "Mati"); null, "" -> "-"; else -> t("On", "Menyala") }, t("For maps and navigation.", "Untuk peta dan ojek online.")),
+            InfoRow(t("USB mode", "Mode USB"), raw["usb"]?.substringAfter("=")?.trim()?.ifBlank { null } ?: "-", t("Current USB function. MTP = file transfer.", "Fungsi kabel USB saat ini. MTP = transfer file.")),
         ))
 
         return listOf(identity, software, security, performance, screen, battery, storage, connectivity)
@@ -144,27 +146,28 @@ object DeviceInfo {
         val oneUi = p["ro.build.version.oneui"]?.toIntOrNull()?.let { "One UI ${it / 10000}.${it / 100 % 100}" }
         val board = Components.boardDate(p)
         return listOf(
-            Spec("📱", "Layar", inches?.let { "%.1f inci".format(it) } ?: "-", hz?.let { if (it >= 90) "$it Hz, gerakan halus" else "$it Hz" } ?: ""),
-            Spec("🧠", "Prosesor", chipNames[model] ?: model ?: "-", listOfNotNull(cores?.let { "$it inti" }, ghz).joinToString(", ")),
-            Spec("⚡", "RAM", ramKb?.let { "${Math.ceil(it / 1048576.0).toInt()} GB" } ?: "-", "memori kerja aplikasi"),
-            Spec("💾", "Penyimpanan", disk?.let { "${marketedGb(it[2].toLong() / 1048576)} GB" } ?: "-", disk?.let { "sisa ${it[1].toLong() / 1048576} GB" } ?: ""),
-            Spec("🔋", "Baterai", design?.let { "$it mAh" } ?: "-", r.battery["mSavedBatteryAsoc"]?.let { "kesehatan $it%" } ?: ""),
+            Spec("📱", t("Display", "Layar"), inches?.let { "%.1f ${t("in", "inci")}".format(it) } ?: "-", hz?.let { if (it >= 90) "$it Hz, ${t("smooth motion", "gerakan halus")}" else "$it Hz" } ?: ""),
+            Spec("🧠", t("Processor", "Prosesor"), chipNames[model] ?: model ?: "-", listOfNotNull(cores?.let { "$it ${t("cores", "inti")}" }, ghz).joinToString(", ")),
+            Spec("⚡", "RAM", ramKb?.let { "${Math.ceil(it / 1048576.0).toInt()} GB" } ?: "-", t("working memory", "memori kerja aplikasi")),
+            Spec("💾", t("Storage", "Penyimpanan"), disk?.let { "${marketedGb(it[2].toLong() / 1048576)} GB" } ?: "-", disk?.let { "${t("free", "sisa")} ${it[1].toLong() / 1048576} GB" } ?: ""),
+            Spec("🔋", t("Battery", "Baterai"), design?.let { "$it mAh" } ?: "-", r.battery["mSavedBatteryAsoc"]?.let { "${t("health", "kesehatan")} $it%" } ?: ""),
             cams.mapNotNull { it.maxMegapixels }.maxOrNull().let { full ->
-                val main = cams.firstOrNull { it.facing == "Belakang" }?.megapixels
+                val main = cams.firstOrNull { !it.isFront }?.megapixels
+                val camLabel = t("Camera", "Kamera")
                 when {
-                    cams.isEmpty() -> Spec("📷", "Kamera", "-", "")
-                    full != null -> Spec("📷", "Kamera", "%.0f MP".format(full), "${cams.size} kamera, sensor resolusi tinggi")
-                    else -> Spec("📷", "Kamera", "${cams.size} kamera", main?.let { "utama %.0f MP".format(it) } ?: "")
+                    cams.isEmpty() -> Spec("📷", camLabel, "-", "")
+                    full != null -> Spec("📷", camLabel, "%.0f MP".format(full), t("${cams.size} cameras, high-res sensor", "${cams.size} kamera, sensor resolusi tinggi"))
+                    else -> Spec("📷", camLabel, "${cams.size} ${t("cameras", "kamera")}", main?.let { "${t("main", "utama")} %.0f MP".format(it) } ?: "")
                 }
             },
-            Spec("🤖", "Sistem", "Android ${p["ro.build.version.release"] ?: "-"}", oneUi ?: ""),
-            Spec("🗓", "Umur HP", board?.let { Components.age(it, today).replace(" tahun", " thn").replace(" bulan", " bln") } ?: "-", board?.let { "dibuat ${it.monthValue}/${it.year}" } ?: ""),
+            Spec("🤖", t("System", "Sistem"), "Android ${p["ro.build.version.release"] ?: "-"}", oneUi ?: ""),
+            Spec("🗓", t("Phone age", "Umur HP"), board?.let { Components.age(it, today).replace(" tahun", " thn").replace(" bulan", " bln") } ?: "-", board?.let { "${t("made", "dibuat")} ${it.monthValue}/${it.year}" } ?: ""),
         )
     }
 
     fun uptime(seconds: Long): String {
         val d = seconds / 86400; val h = seconds % 86400 / 3600; val m = seconds % 3600 / 60
-        return if (d > 0) "$d hari $h jam" else "$h jam $m menit"
+        return if (d > 0) t("$d d $h hr", "$d hari $h jam") else t("$h hr $m min", "$h jam $m menit")
     }
 
     /** Public cameras only: ids listed by "Device N maps to"; others are hidden logical/combined cameras. */
@@ -180,7 +183,7 @@ object DeviceInfo {
             val pxMax = values("android.sensor.info.pixelArraySizeMaximumResolution")?.mapNotNull { it.toLongOrNull() }
             Camera(
                 id = id,
-                facing = Regex("Facing: (\\w+)").find(block)?.groupValues?.get(1)?.let { if (it == "Front") "Depan" else "Belakang" } ?: "-",
+                facing = Regex("Facing: (\\w+)").find(block)?.groupValues?.get(1)?.let { if (it == "Front") t("Front", "Depan") else t("Rear", "Belakang") } ?: "-",
                 megapixels = px?.takeIf { it.size == 2 }?.let { it[0] * it[1] / 1_000_000.0 },
                 aperture = values("android.lens.info.availableApertures")?.firstOrNull()?.toDoubleOrNull()?.let { "f/%.1f".format(it) },
                 focalMm = values("android.lens.info.availableFocalLengths")?.firstOrNull()?.toDoubleOrNull()?.let { "%.1f mm".format(it) },
@@ -194,34 +197,34 @@ object DeviceInfo {
     /** Names back cameras by focal length relative to camera 0 (the main one): ultra-wide, main, zoom. */
     fun withRoles(cams: List<Camera>): List<Camera> {
         fun focal(c: Camera) = c.focalMm?.substringBefore(" ")?.toDoubleOrNull()
-        val main = cams.firstOrNull { it.facing == "Belakang" }?.let(::focal)
+        val main = cams.firstOrNull { !it.isFront }?.let(::focal)
         return cams.map { c ->
             val f = focal(c)
             val role = when {
-                c.facing == "Depan" -> "Selfie"
+                c.isFront -> "Selfie"
                 main == null || f == null -> ""
                 f < main * 0.6 -> "Ultra-wide"
                 f > main * 1.8 -> "Zoom ±%.0fx".format(f / main)
-                else -> "Utama"
+                else -> t("Main", "Utama")
             }
             c.copy(role = role)
         }
     }
 
-    private val featureLabels = linkedMapOf(
-        "android.hardware.telephony" to "Telepon & SIM",
+    private val featureLabels: Map<String, String> get() = linkedMapOf(
+        "android.hardware.telephony" to t("Phone & SIM", "Telepon & SIM"),
         "android.hardware.telephony.ims" to "VoLTE",
         "android.hardware.wifi" to "Wi-Fi",
         "android.hardware.wifi.direct" to "Wi-Fi Direct",
         "android.hardware.bluetooth_le" to "Bluetooth LE",
         "android.hardware.nfc" to "NFC",
         "android.hardware.location.gps" to "GPS",
-        "android.hardware.fingerprint" to "Sidik jari",
-        "android.hardware.camera.flash" to "Flash kamera",
-        "android.hardware.sensor.compass" to "Kompas",
-        "android.hardware.sensor.barometer" to "Barometer",
+        "android.hardware.fingerprint" to t("Fingerprint", "Sidik jari"),
+        "android.hardware.camera.flash" to t("Camera flash", "Flash kamera"),
+        "android.hardware.sensor.compass" to t("Compass", "Kompas"),
+        "android.hardware.sensor.barometer" to t("Barometer", "Barometer"),
         "android.hardware.usb.host" to "USB OTG",
-        "android.hardware.microphone" to "Mikrofon",
+        "android.hardware.microphone" to t("Microphone", "Mikrofon"),
         "android.hardware.audio.output" to "Speaker",
         "android.hardware.touchscreen.multitouch.jazzhand" to "Multi-touch",
         "android.hardware.uwb" to "UWB",
@@ -235,19 +238,19 @@ object DeviceInfo {
 
     /** Plain names for the most common sensor types. */
     fun sensorLabel(type: String) = when (type.substringAfterLast('.')) {
-        "accelerometer" -> "Sensor gerak"
-        "gyroscope" -> "Giroskop"
-        "magnetic_field" -> "Kompas"
-        "light" -> "Cahaya"
-        "proximity" -> "Jarak"
-        "pressure" -> "Tekanan udara"
-        "gravity" -> "Gravitasi"
-        "linear_acceleration" -> "Percepatan"
-        "rotation_vector", "game_rotation_vector" -> "Rotasi"
-        "step_counter", "step_detector" -> "Langkah kaki"
-        "significant_motion" -> "Gerakan besar"
-        "grip" -> "Genggaman"
-        "hallIC" -> "Sarung flip"
+        "accelerometer" -> t("Accelerometer", "Sensor gerak")
+        "gyroscope" -> t("Gyroscope", "Giroskop")
+        "magnetic_field" -> t("Compass", "Kompas")
+        "light" -> t("Light", "Cahaya")
+        "proximity" -> t("Proximity", "Jarak")
+        "pressure" -> t("Barometer", "Tekanan udara")
+        "gravity" -> t("Gravity", "Gravitasi")
+        "linear_acceleration" -> t("Linear accel.", "Percepatan")
+        "rotation_vector", "game_rotation_vector" -> t("Rotation", "Rotasi")
+        "step_counter", "step_detector" -> t("Step counter", "Langkah kaki")
+        "significant_motion" -> t("Significant motion", "Gerakan besar")
+        "grip" -> t("Grip", "Genggaman")
+        "hallIC" -> t("Flip cover", "Sarung flip")
         else -> type.substringAfterLast('.').replace('_', ' ')
     }
 }

@@ -1,9 +1,13 @@
 import java.time.LocalDateTime
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ScreeningReportTest {
+    @BeforeTest fun useIndonesian() { I18n.current = Lang.ID }
+    @AfterTest fun restoreEnglish() { I18n.current = Lang.EN }
     private val now = LocalDateTime.of(2026, 12, 17, 10, 0)
     private val cleanLockRaw = mapOf(
         "device_policy" to "Current Device Policy Manager state:\n  Enabled Device Admins (User 0, provisioningState: 0):\n  Device Owner Type: -1",
@@ -71,6 +75,8 @@ class ScreeningReportTest {
 }
 
 class AdbMissingTest {
+    @BeforeTest fun useIndonesian() { I18n.current = Lang.ID }
+    @AfterTest fun restoreEnglish() { I18n.current = Lang.EN }
     @Test fun missingAdbHasInstallHint() {
         val (title, detail) = Adb.friendlyError(Adb.AdbMissing())
         assertEquals("ADB belum terpasang di komputer ini", title)

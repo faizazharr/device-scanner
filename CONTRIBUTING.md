@@ -27,7 +27,7 @@ All contributors must strictly uphold the project's privacy guarantee:
 1. **Zero Telemetry**: Never add analytics, crash-reporting SDKs, update pings, or remote HTTP calls without explicit maintainer approval.
 2. **Redact PII on the Device**: Whenever a new ADB probe reads a service that can contain emails, user names, phone numbers, IMEIs, MAC addresses, or account tokens (e.g. `dumpsys account`, `dumpsys user`), strip/redact them inside the shell pipeline before the string even reaches JVM memory or logs.
 3. **Never Commit Personal Data**:
-   - Never commit real device serial numbers, IMEIs, raw `adb`/`dumpsys`/`getprop` dumps, exported `Laporan-*.html` files, scan history TSVs, or unredacted screenshots (see [`.gitignore`](.gitignore) and [`.aiignore`](.aiignore)).
+   - Never commit real device serial numbers, IMEIs, raw `adb`/`dumpsys`/`getprop` dumps, exported `Report-*.html` / `Laporan-*.html` files, scan history TSVs, or unredacted screenshots (see [`.gitignore`](.gitignore) and [`.aiignore`](.aiignore)).
    - Use **emulator** output or **redacted/synthetic** fixtures in tests, docs, and issues.
 
 ---

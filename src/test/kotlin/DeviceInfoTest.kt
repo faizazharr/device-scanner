@@ -1,7 +1,11 @@
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class DeviceInfoTest {
+    @BeforeTest fun useIndonesian() { I18n.current = Lang.ID }
+    @AfterTest fun restoreEnglish() { I18n.current = Lang.EN }
     private val camDump = """
 Number of camera devices: 1
     Device 0 maps to "0"
